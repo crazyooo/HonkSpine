@@ -285,14 +285,7 @@ struct MenuBarPopoverView: View {
     }
 
     private func rankTitle(for level: Int) -> String {
-        switch level {
-        case 1: return "碳基大虾"
-        case 2...3: return "直板萌新"
-        case 4...6: return "护颈学徒"
-        case 7...9: return "天鹅颈卫士"
-        case 10...14: return "脊柱战神"
-        default: return "赛博金刚脊"
-        }
+        LeaderboardEngine.rankTitle(for: level)
     }
 
     private func levelProgress(totalXP: Int) -> (level: Int, current: Int, needed: Int) {
@@ -538,7 +531,7 @@ struct MenuBarPopoverView: View {
             }
         }
         .padding(18)
-        .frame(width: 810, height: 636)
+        .frame(width: 810, height: 664)
         .background(Color(red: 0.06, green: 0.08, blue: 0.11))
         .preferredColorScheme(.dark)
     }
@@ -1012,23 +1005,34 @@ struct MenuBarPopoverView: View {
                             ForEach(AudioPolicy.allCases, id: \.self) { Text($0.label).tag($0) }
                         }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
                     }
-                    Toggle("拔电自动休眠", isOn: $model.batterySleep)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.8))
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
+                    HStack(spacing: 14) {
+                        Toggle("拔电自动休眠", isOn: $model.batterySleep)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                        Toggle(model.launchAtLoginNeedsApproval ? "开机自启(待批准)" : "开机自启",
+                               isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(model.launchAtLoginNeedsApproval ? .orange : .white.opacity(0.8))
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
                 }
                 .padding(10)
                 .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
 
+                // Local NPC Shadow Leaderboard + Copy Daily Report
+                leaderboardCard
+
                 Spacer(minLength: 0)
 
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Button {
                         model.reopenOnboarding(newScene: false)
                     } label: {
-                        Label("新手向导", systemImage: "sparkles")
+                        Label("向导", systemImage: "sparkles")
                             .font(.system(size: 11, weight: .medium))
                     }
                     .buttonStyle(.bordered)
@@ -1046,7 +1050,16 @@ struct MenuBarPopoverView: View {
                     Button {
                         model.summonPetToCurrentScreen()
                     } label: {
-                        Label("召鹅到此屏", systemImage: "location.fill")
+                        Label("召鹅", systemImage: "location.fill")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button {
+                        model.copyDailyReport()
+                    } label: {
+                        Label("战报", systemImage: "doc.on.clipboard")
                             .font(.system(size: 11, weight: .medium))
                     }
                     .buttonStyle(.bordered)
@@ -1060,6 +1073,73 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(.white.opacity(0.45))
                 }
             }
+    }
+
+    @ViewBuilder
+    private var leaderboardCard: some View {
+        let board = model.todayLeaderboard()
+        let me = board.first(where: \.isPlayer)
+        let above = me.flatMap { m in board.first(where: { $0.rank == m.rank - 1 }) }
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                model.leaderboardExpanded.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Text("🏆 今日脊柱天梯")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.36))
+                    Text("第 \(me?.rank ?? board.count) / \(board.count) 名")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.18), in: Capsule())
+                        .foregroundStyle(Color(red: 0.35, green: 0.95, blue: 0.64))
+                    Spacer()
+                    if let above, let me {
+                        Text("距上名 +\(max(1, above.xp - me.xp)) XP")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.55))
+                    } else {
+                        Text("全服榜首 👑")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.36))
+                    }
+                    Image(systemName: model.leaderboardExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+            }
+            .buttonStyle(.plain)
+
+            if model.leaderboardExpanded {
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(board) { row in
+                            HStack(spacing: 6) {
+                                Text("#\(row.rank)")
+                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                    .frame(width: 24, alignment: .leading)
+                                    .foregroundStyle(row.rank <= 3 ? Color(red: 1.0, green: 0.82, blue: 0.34) : .white.opacity(0.55))
+                                Text(row.name)
+                                    .font(.system(size: 11, weight: row.isPlayer ? .bold : .regular))
+                                    .foregroundStyle(row.isPlayer ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.85))
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("\(row.xp) XP")
+                                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(row.isPlayer ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.6))
+                            }
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(row.isPlayer ? Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.14) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 6))
+                        }
+                    }
+                }
+                .frame(maxHeight: 96)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.white.opacity(0.08), lineWidth: 1))
     }
 
     private var pauseHint: String {

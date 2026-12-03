@@ -50,6 +50,7 @@ cat > "$contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>HonkSpine</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIdentifier</key><string>com.honkspine.desktop</string>
 <key>CFBundleName</key><string>HonkSpine</string>
 <key>CFBundleDisplayName</key><string>大鹅督察</string>
@@ -65,24 +66,47 @@ plutil -lint "$contents/Info.plist"
 asset_status=0
 python3 scripts/generate-assets.py "$contents/Resources" "$stage" || asset_status=$?
 if [[ "$asset_status" != 0 && "$asset_status" != 2 ]]; then exit "$asset_status"; fi
+if [[ -f "$contents/Resources/goose_good.png" ]] && command -v sips >/dev/null && command -v iconutil >/dev/null; then
+    iconset="$stage/AppIcon.iconset"
+    mkdir -p "$iconset"
+    for px in 16 32 128 256 512; do
+        sips -z "$px" "$px" "$contents/Resources/goose_good.png" --out "$iconset/icon_${px}x${px}.png" >/dev/null
+        px2=$((px * 2))
+        sips -z "$px2" "$px2" "$contents/Resources/goose_good.png" --out "$iconset/icon_${px}x${px}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
+fi
 codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"
 if [[ "$asset_status" != 0 && -d dist/HonkSpine.app/Contents/Resources/praise ]]; then
     echo "语音资源缺失，原有 dist/HonkSpine.app 已保留。本次预览包位于 $bundle" >&2
     exit "$asset_status"
 fi
-backup=""
 if [[ -e dist/HonkSpine.app ]]; then
-    backup="$stage/HonkSpine.prev.app"
-    mv dist/HonkSpine.app "$backup"
-fi
-if mv "$bundle" dist/HonkSpine.app && codesign --verify --strict dist/HonkSpine.app; then
-    if [[ -n "$backup" ]]; then rm -rf "$backup"; fi
+    # Same-volume atomic swap via macOS renamex_np(RENAME_SWAP): zero window without a valid app bundle.
+    python3 - "$bundle" "$root/dist/HonkSpine.app" <<'PY'
+import ctypes, sys
+libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+RENAME_SWAP = 0x00000002
+rc = libc.renamex_np(sys.argv[1].encode(), sys.argv[2].encode(), ctypes.c_uint(RENAME_SWAP))
+if rc != 0:
+    raise SystemExit(f"renamex_np swap failed with errno={ctypes.get_errno()}")
+PY
+    if codesign --verify --strict dist/HonkSpine.app; then
+        rm -rf "$bundle"
+    else
+        # Swap back atomically if post-swap verify ever fails.
+        python3 - "$bundle" "$root/dist/HonkSpine.app" <<'PY'
+import ctypes, sys
+libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+libc.renamex_np(sys.argv[1].encode(), sys.argv[2].encode(), ctypes.c_uint(0x00000002))
+PY
+        echo "发布包验签失败，已原子回滚原有 dist/HonkSpine.app。" >&2
+        exit 1
+    fi
 else
-    rm -rf dist/HonkSpine.app
-    if [[ -n "$backup" ]]; then mv "$backup" dist/HonkSpine.app; fi
-    echo "发布包替换或验签失败，已回滚原有 dist/HonkSpine.app。" >&2
-    exit 1
+    mv "$bundle" dist/HonkSpine.app
+    codesign --verify --strict dist/HonkSpine.app
 fi
 if [[ "$asset_status" != 0 ]]; then
     echo "dist/HonkSpine.app 已签名，可预览桌宠与音效。缺少默认语音，完整打包验收失败。" >&2

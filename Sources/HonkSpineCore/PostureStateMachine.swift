@@ -90,6 +90,7 @@ public struct PostureStateMachine {
         }
         if g.deviation <= 0.70 {
             straightSince = straightSince ?? now
+            warningCountdown = nil
             let held = now - (straightSince ?? now)
             recoveryProgress = min(1.0, max(0.0, held / 2.0))
             if held >= 2 {

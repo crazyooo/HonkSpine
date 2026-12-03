@@ -92,9 +92,9 @@ final class SystemGuardService {
         }
         let transport = read(id, kAudioDevicePropertyTransportType) ?? 0
         let name = readName(id).lowercased()
-        let speakerTokens = ["speaker", "soundbar", "homepod", "hdmi", "display", "monitor", "projector", "音箱", "音响", "扬声器", "显示器"]
+        let speakerTokens = ["speaker", "soundbar", "homepod", "pill", "hdmi", "display", "monitor", "projector", "tv", "音箱", "音响", "扬声器", "显示器"]
         if speakerTokens.contains(where: { name.contains($0) }) { return false }
-        let headphoneTokens = ["airpods", "headphone", "headset", "earphone", "earbud", "buds", "beats", "freebuds", "pods", "wh-", "wf-", "耳机"]
+        let headphoneTokens = ["airpods", "headphone", "headset", "earphone", "earbud", "buds", "beats studio", "beats solo", "beats fit", "beats flex", "powerbeats", "freebuds", "pods", "wh-", "wf-", "耳机"]
         switch transport {
         case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE, kAudioDeviceTransportTypeUSB:
             return headphoneTokens.contains(where: { name.contains($0) })

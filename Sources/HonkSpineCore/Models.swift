@@ -163,4 +163,16 @@ public struct GameSnapshot {
     public let totalXP, level, todayXP, longestStreak, critiques, perfectParries: Int
     public let streak: Double
     public let deltaVsYesterdayAtSameTime: Int?
+
+    public init(totalXP: Int, level: Int, todayXP: Int, longestStreak: Int, critiques: Int,
+                perfectParries: Int, streak: Double, deltaVsYesterdayAtSameTime: Int?) {
+        self.totalXP = totalXP
+        self.level = level
+        self.todayXP = todayXP
+        self.longestStreak = longestStreak
+        self.critiques = critiques
+        self.perfectParries = perfectParries
+        self.streak = streak
+        self.deltaVsYesterdayAtSameTime = deltaVsYesterdayAtSameTime
+    }
 }

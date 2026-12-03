@@ -123,10 +123,11 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private var placedControlOnce = false
     private var hapticTimer: Timer?
     private var hapticCount = 0
+    private var previousFrontApp: NSRunningApplication?
 
     init(model: AppCoordinator) {
         self.model = model
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 810, height: 636),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 810, height: 664),
                               styleMask: [.titled, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
         window.title = "大鹅督察 · 脊柱指挥台"
@@ -200,6 +201,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             placeControlPanel()
             placedControlOnce = true
         }
+        model?.refreshLaunchAtLoginStatus()
         model?.setControlPanelVisible(true)
         control.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -226,7 +228,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private func placeControlPanel() {
         let bounds = (pet.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let width: CGFloat = min(810, bounds.width - 40)
-        let height: CGFloat = min(636, bounds.height - 40)
+        let height: CGFloat = min(664, bounds.height - 40)
         let x = bounds.midX - width / 2
         let y = bounds.midY - height / 2
         control.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
@@ -257,14 +259,25 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         switch intensity {
         case .fullscreen:
             guard let model else { return }
-            let screens = NSScreen.screens.isEmpty ? [NSScreen.main].compactMap { $0 } : NSScreen.screens
+            let front = NSWorkspace.shared.frontmostApplication
+            if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
+                previousFrontApp = front
+            }
+            let activeScreen = activeMouseScreen() ?? control.screen ?? NSScreen.main ?? pet.screen ?? NSScreen.screens.first
+            let screens = NSScreen.screens.isEmpty ? [activeScreen].compactMap { $0 } : NSScreen.screens
+            var keyPanel: FullScreenAlertPanel?
             for screen in screens {
                 let panel = FullScreenAlertPanel()
                 panel.contentView = FullScreenAlertHost(rootView: FullScreenCritiqueView(model: model))
                 panel.onEscape = { [weak model] in model?.dismissToast() }
                 panel.setFrame(screen.frame, display: true)
                 panel.orderFrontRegardless()
+                if screen == activeScreen { keyPanel = panel }
                 fullScreenAlerts.append(panel)
+            }
+            if let primary = keyPanel ?? fullScreenAlerts.first {
+                primary.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
             }
         case .corner:
             placeToast()
@@ -274,8 +287,13 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     func hideCritique() {
         hapticTimer?.invalidate()
         hapticTimer = nil
+        let hadFullScreen = !fullScreenAlerts.isEmpty
         toast.orderOut(nil)
         for panel in fullScreenAlerts { panel.orderOut(nil) }
         fullScreenAlerts.removeAll()
+        if hadFullScreen, let prev = previousFrontApp {
+            previousFrontApp = nil
+            prev.activate()
+        }
     }
 }

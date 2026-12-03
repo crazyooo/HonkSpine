@@ -230,15 +230,65 @@ struct HonkSpineCoreTests {
         let now = Date(timeIntervalSince1970: 9 * 3600)
         store.record(parry, at: now)
         #expect(store.snapshot(at: now).perfectParries == 1)
-        #expect(!store.spendXP(10, at: now))
+        #expect(try !store.spendXP(10, at: now))
         store.awardBonusXP(100, at: now)
-        #expect(store.snapshot(at: now).totalXP == 100)
-        #expect(store.spendXP(10, at: now))
-        #expect(store.snapshot(at: now).totalXP == 90)
         try store.save()
+        #expect(store.snapshot(at: now).totalXP == 100)
+        #expect(try store.spendXP(10, at: now))
+        #expect(store.snapshot(at: now).totalXP == 90)
         let reloaded = try GameStatsStore(file: url, calendar: utc)
         #expect(reloaded.snapshot(at: now).totalXP == 90)
         #expect(reloaded.snapshot(at: now).perfectParries == 1)
+    }
+    @Test func testDoubleSpendAndStretchCooldownPersistAcrossInstances() throws {
+        let url = file()
+        let now = Date(timeIntervalSince1970: 9 * 3600)
+        let seed = try GameStatsStore(file: url, calendar: utc)
+        seed.awardBonusXP(10, at: now)
+        try seed.save()
+
+        let a = try GameStatsStore(file: url, calendar: utc)
+        let b = try GameStatsStore(file: url, calendar: utc)
+        #expect(try a.spendXP(10, at: now))
+        #expect(try !b.spendXP(10, at: now))
+        #expect(try GameStatsStore(file: url, calendar: utc).snapshot(at: now).totalXP == 0)
+
+        // Stretch cooldown persists across restart
+        let firstRun = try GameStatsStore(file: url, calendar: utc)
+        #expect(try firstRun.claimStretchReward(100, cooldown: 1800, at: now))
+        let secondRun = try GameStatsStore(file: url, calendar: utc)
+        #expect(try !secondRun.claimStretchReward(100, cooldown: 1800, at: now.addingTimeInterval(60)))
+        #expect(try secondRun.claimStretchReward(100, cooldown: 1800, at: now.addingTimeInterval(1801)))
+        #expect(try GameStatsStore(file: url, calendar: utc).snapshot(at: now).totalXP == 200)
+    }
+    @Test func testLegacySlotsLedgerMigratesWithoutLosingMorningXP() throws {
+        let url = file()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Legacy ledger: 50 XP earned in slot 54 (09:00..09:09), NO minuteXP field.
+        var slots = Array(repeating: 0, count: 144)
+        for i in 54..<144 { slots[i] = 50 }
+        let legacy: [String: Any] = [
+            "userUUID": UUID().uuidString,
+            "ruleVersion": "v0.1",
+            "totalXP": 50,
+            "streak": 0,
+            "remainder": 0,
+            "days": [
+                "1970-01-01": ["xp": 50, "longestStreak": 300, "critiques": 0, "slots": slots]
+            ]
+        ]
+        try JSONSerialization.data(withJSONObject: legacy).write(to: url)
+
+        // Upgrade and earn +1 XP in the afternoon (14:00) on the same day.
+        let store = try GameStatsStore(file: url, calendar: utc)
+        let afternoon = Date(timeIntervalSince1970: 14 * 3600)
+        for t in 0...6 { store.record(PostureUpdate(.good), at: afternoon.addingTimeInterval(Double(t))) }
+        try store.save()
+
+        // Next day at 14:05 with 0 XP today: yesterday's cumulative must be 51 (50 morning + 1 afternoon), not 1!
+        let nextAfternoon = Date(timeIntervalSince1970: 86400 + 14 * 3600 + 5 * 60)
+        let reloaded = try GameStatsStore(file: url, calendar: utc)
+        #expect(reloaded.snapshot(at: nextAfternoon).deltaVsYesterdayAtSameTime == -51)
     }
 
     private var utc: Calendar {
@@ -332,5 +382,21 @@ struct HonkSpineCoreTests {
         let reloaded = try GameStatsStore(file: url, calendar: utc)
         #expect(reloaded.snapshot(at: start).totalXP == 2)
         #expect(reloaded.snapshot(at: start).todayXP == 2)
+    }
+    @Test func testLeaderboardRankingAndDailyReport() {
+        let noon = Date(timeIntervalSince1970: 14 * 3600)
+        let lowBoard = LeaderboardEngine.todayBoard(playerXP: 0, playerLevel: 1, at: noon, calendar: utc)
+        #expect(lowBoard.count == 9)
+        #expect(lowBoard.first(where: \.isPlayer)?.rank == 9)
+
+        let highBoard = LeaderboardEngine.todayBoard(playerXP: 5000, playerLevel: 12, at: noon, calendar: utc)
+        #expect(highBoard.first(where: \.isPlayer)?.rank == 1)
+
+        let snap = GameSnapshot(totalXP: 5000, level: 12, todayXP: 5000, longestStreak: 2700,
+                                critiques: 0, perfectParries: 3, streak: 1800, deltaVsYesterdayAtSameTime: 120)
+        let report = LeaderboardEngine.dailyReportText(snapshot: snap, board: highBoard, date: noon, calendar: utc)
+        #expect(report.contains("脊柱战神"))
+        #expect(report.contains("第 1 / 9 名"))
+        #expect(report.contains("极限招架：3 次"))
     }
 }
