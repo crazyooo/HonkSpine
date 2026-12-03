@@ -152,7 +152,7 @@ public enum CritiqueReason: String {
     case hunchedNeck = "缩脖驼背"
     case unevenShoulders = "高低肩歪坐"
 }
-public enum PostureEvent: Equatable { case critique(CritiqueReason), recovered }
+public enum PostureEvent: Equatable { case critique(CritiqueReason), recovered, perfectParry }
 public struct PostureUpdate {
     public let state: PostureState
     public let event: PostureEvent?
@@ -160,7 +160,7 @@ public struct PostureUpdate {
 }
 
 public struct GameSnapshot {
-    public let totalXP, level, todayXP, longestStreak, critiques: Int
+    public let totalXP, level, todayXP, longestStreak, critiques, perfectParries: Int
     public let streak: Double
     public let deltaVsYesterdayAtSameTime: Int?
 }

@@ -357,7 +357,41 @@ struct MenuBarPopoverView: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 14))
 
-                        if model.countdownSeconds > 0 {
+                        if model.stretchStage != .idle {
+                            VStack {
+                                VStack(spacing: 6) {
+                                    HStack {
+                                        Text("🧘 大鹅颈椎操 QTE").font(.system(size: 11.5, weight: .black)).foregroundStyle(Color(red: 0.36, green: 0.96, blue: 0.65))
+                                        Spacer()
+                                        if model.stretchStage != .completed {
+                                            Button("退出") { model.cancelStretchGame() }
+                                                .buttonStyle(.plain)
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                                .foregroundStyle(.white.opacity(0.7))
+                                        }
+                                    }
+                                    Text(model.stretchStage.prompt)
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    if model.stretchStage != .completed {
+                                        GeometryReader { geo in
+                                            ZStack(alignment: .leading) {
+                                                Capsule().fill(Color.white.opacity(0.16))
+                                                Capsule().fill(Color(red: 0.28, green: 0.94, blue: 0.58))
+                                                    .frame(width: max(4, geo.size.width * CGFloat(model.stretchHoldProgress)))
+                                            }
+                                        }
+                                        .frame(height: 6)
+                                    }
+                                }
+                                .padding(10)
+                                .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 11))
+                                .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color(red: 0.32, green: 0.92, blue: 0.60).opacity(0.7), lineWidth: 1.2))
+                                .padding(10)
+                                Spacer()
+                            }
+                        } else if model.countdownSeconds > 0 {
                             VStack(spacing: 8) {
                                 Text("\(model.countdownSeconds)")
                                     .font(.system(size: 64, weight: .black, design: .rounded))
@@ -476,7 +510,7 @@ struct MenuBarPopoverView: View {
                         statusPill("骨架", ok: model.overlay?.leftShoulder != nil && model.overlay?.rightShoulder != nil)
                         statusPill("光线 \(Int(model.luma))", ok: model.luma >= 25)
                         statusPill("耳机", ok: model.headphonesReady)
-                        statusPill("空闲 \(Int(model.idle))s", ok: model.idle < 30)
+                        statusPill("空闲 \(Int(model.idle))s", ok: model.idle < 600)
                         Spacer()
                         Button(model.debugExpanded ? "收起" : "原始值") {
                             model.debugExpanded.toggle()
@@ -880,9 +914,9 @@ struct MenuBarPopoverView: View {
                         sub: "最长 \((s?.longestStreak ?? 0) / 60)m"
                     )
                     statTile(
-                        label: "今日暴击",
-                        value: "\(s?.critiques ?? 0) 次",
-                        sub: (s?.critiques ?? 0) == 0 ? "完美零伤" : "注意护颈"
+                        label: "暴击 / 招架",
+                        value: "\(s?.critiques ?? 0) / \(s?.perfectParries ?? 0)",
+                        sub: (s?.perfectParries ?? 0) > 0 ? "极限拆弹高手" : ((s?.critiques ?? 0) == 0 ? "完美零伤" : "注意护颈")
                     )
                 }
 
@@ -917,7 +951,13 @@ struct MenuBarPopoverView: View {
                 .disabled(model.calibrating || model.countdownSeconds > 0)
 
                 // Quick action grid
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    quickButton(icon: "figure.mind.and.body",
+                                title: "颈椎操",
+                                active: model.stretchStage != .idle,
+                                action: {
+                                    if model.stretchStage == .idle { model.startStretchGame() } else { model.cancelStretchGame() }
+                                })
                     quickButton(icon: model.truceUntil == nil ? "cup.and.saucer.fill" : "play.fill",
                                 title: model.truceUntil == nil ? "休战30m" : "恢复巡逻",
                                 active: model.truceUntil != nil,

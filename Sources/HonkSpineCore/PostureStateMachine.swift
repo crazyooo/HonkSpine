@@ -6,6 +6,10 @@ public struct PostureStateMachine {
     private var phase = PostureState.good
     private var ipds: [Double] = []
     public private(set) var geometry: Geometry?
+    /// Seconds remaining before critical alert during warning phase (15 -> 0).
+    public private(set) var warningCountdown: Double?
+    /// Progress (0.0 -> 1.0) of holding upright posture for 2s to recover/clear alert.
+    public private(set) var recoveryProgress: Double = 0
 
     public init() {}
     public mutating func reset() { self = Self() }
@@ -16,13 +20,16 @@ public struct PostureStateMachine {
         nextAlert = nil
         alertCount = 0
         phase = .good
+        warningCountdown = nil
+        recoveryProgress = 0
     }
 
     public mutating func step(at now: Double, metrics: PostureMetrics, baseline: CalibrationBaseline?,
                               secondaryBaseline: CalibrationBaseline? = nil,
                               sensitivity: Sensitivity = .balanced, idleSeconds: Double,
                               layout: DeskLayout = .facingCamera) -> PostureUpdate {
-        if idleSeconds >= 120 { reset(); return PostureUpdate(.idlePaused) }
+        // Relaxed sleep policy: only pause after 10 full minutes of complete HID inactivity.
+        if idleSeconds >= 600 { reset(); return PostureUpdate(.idlePaused) }
         geometry = nil
         // When both a work-display baseline and a front-camera baseline exist,
         // automatically pick whichever calibrated viewing angle the user is currently facing.
@@ -59,35 +66,45 @@ public struct PostureStateMachine {
             endEpisode()
             sideSince = nil
             missingSince = missingSince ?? now
-            if metrics.lumaMean < 25 && !metrics.reliableFace { return PostureUpdate(.lowLight) }
-            return PostureUpdate(now - (missingSince ?? now) >= 5 ? .away : .searching)
+            if metrics.lumaMean < 18 && !metrics.reliableFace && now - (missingSince ?? now) >= 4 {
+                return PostureUpdate(.lowLight)
+            }
+            // Relaxed away threshold: 15s grace so drinking/picking items won't sleep the pet.
+            return PostureUpdate(now - (missingSince ?? now) >= 15 ? .away : .searching)
         }
         missingSince = nil
         guard let g = geometry else { endEpisode(); return PostureUpdate(.uncalibrated) }
         if g.yaw > activeLayout.yawToleranceDeg {
             endEpisode()
             sideSince = sideSince ?? now
-            return PostureUpdate(now - (sideSince ?? now) >= 120 ? .offAxisPaused : .lookingAway)
+            if activeLayout == .sideDisplay {
+                return PostureUpdate(.lookingAway)
+            }
+            return PostureUpdate(now - (sideSince ?? now) >= 600 ? .offAxisPaused : .lookingAway)
         }
         sideSince = nil
-        if idleSeconds >= 30 {
-            let good = g.deviation <= (badSince == nil ? 1 : 0.70)
-            endEpisode()
-            return PostureUpdate(good ? .good : .idleGrace)
+        if badSince == nil && g.deviation < 1 {
+            warningCountdown = nil
+            recoveryProgress = 0
+            return PostureUpdate(.good)
         }
-        if badSince == nil && g.deviation < 1 { return PostureUpdate(.good) }
         if g.deviation <= 0.70 {
             straightSince = straightSince ?? now
-            if now - (straightSince ?? now) >= 2 {
+            let held = now - (straightSince ?? now)
+            recoveryProgress = min(1.0, max(0.0, held / 2.0))
+            if held >= 2 {
+                let wasWarning = (phase == .warning)
                 endEpisode()
-                return PostureUpdate(.good, .recovered)
+                return PostureUpdate(.good, wasWarning ? .perfectParry : .recovered)
             }
             return PostureUpdate(phase)
         }
         straightSince = nil
+        recoveryProgress = 0
         badSince = badSince ?? now
         let elapsed = now - (badSince ?? now)
         phase = elapsed < 10 ? .grace : elapsed < 25 ? .warning : .critical
+        warningCountdown = (phase == .warning) ? max(0, 25 - elapsed) : nil
         if phase == .critical && now >= (nextAlert ?? now) {
             alertCount += 1
             nextAlert = now + (alertCount == 1 ? 60 : 180)

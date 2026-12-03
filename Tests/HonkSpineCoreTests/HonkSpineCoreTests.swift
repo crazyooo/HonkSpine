@@ -196,17 +196,49 @@ struct HonkSpineCoreTests {
         func step(_ t: Double, _ f: PostureMetrics, _ idle: Double = 0) -> PostureUpdate {
             machine.step(at: t, metrics: f, baseline: baseline, idleSeconds: idle)
         }
+        // Relaxed sleep policy: 30s-599s idle does NOT sleep or suppress alerts
         #expect(step(0, frame(roll: 20)).state == .grace)
-        #expect(step(30, frame(roll: 20), 30).state == .idleGrace)
-        #expect(step(31, frame(), 119.9).state == .good)
-        #expect(step(32, frame(), 120).state == .idlePaused)
+        #expect(step(30, frame(roll: 20), 120).state == .critical)
+        #expect(step(31, frame(), 599).state == .critical)
+        #expect(step(32, frame(), 600).state == .idlePaused)
         #expect(step(33, frame(roll: 20)).state == .grace)
-        #expect(step(34, frame(confidence: 0, light: 10)).state == .lowLight)
-        #expect(step(39, frame(confidence: 0)).state == .away)
-        #expect(step(40, frame(yaw: 30)).state == .lookingAway)
-        #expect(step(160, frame(yaw: 30)).state == .offAxisPaused)
-        #expect(step(161, frame(ipd: 0.05)).state == .searching)
-        #expect(step(166, frame(ipd: 0.05)).state == .away)
+        #expect(step(34, frame(confidence: 0, light: 10)).state == .searching)
+        #expect(step(38, frame(confidence: 0, light: 10)).state == .lowLight)
+        #expect(step(49, frame(confidence: 0)).state == .away)
+        #expect(step(50, frame(yaw: 30)).state == .lookingAway)
+        #expect(step(650, frame(yaw: 30)).state == .offAxisPaused)
+        #expect(step(651, frame(ipd: 0.05)).state == .searching)
+        #expect(step(666, frame(ipd: 0.05)).state == .away)
+    }
+    @Test func testPerfectParryAndRecoveryProgressAndXPActions() throws {
+        var machine = PostureStateMachine()
+        _ = machine.step(at: 0, metrics: frame(roll: 20), baseline: baseline, idleSeconds: 0)
+        let warn = machine.step(at: 12, metrics: frame(roll: 20), baseline: baseline, idleSeconds: 0)
+        #expect(warn.state == .warning)
+        #expect(abs((machine.warningCountdown ?? 0) - 13.0) < 0.01)
+
+        // Straightening during warning charges recoveryProgress 0 -> 0.5 -> 1.0 and yields perfectParry!
+        _ = machine.step(at: 13, metrics: frame(roll: 0), baseline: baseline, idleSeconds: 0)
+        _ = machine.step(at: 14, metrics: frame(roll: 0), baseline: baseline, idleSeconds: 0)
+        #expect(abs(machine.recoveryProgress - 0.5) < 0.01)
+        let parry = machine.step(at: 15, metrics: frame(roll: 0), baseline: baseline, idleSeconds: 0)
+        #expect(parry.state == .good)
+        #expect(parry.event == .perfectParry)
+
+        let url = file()
+        let store = try GameStatsStore(file: url, calendar: utc)
+        let now = Date(timeIntervalSince1970: 9 * 3600)
+        store.record(parry, at: now)
+        #expect(store.snapshot(at: now).perfectParries == 1)
+        #expect(!store.spendXP(10, at: now))
+        store.awardBonusXP(100, at: now)
+        #expect(store.snapshot(at: now).totalXP == 100)
+        #expect(store.spendXP(10, at: now))
+        #expect(store.snapshot(at: now).totalXP == 90)
+        try store.save()
+        let reloaded = try GameStatsStore(file: url, calendar: utc)
+        #expect(reloaded.snapshot(at: now).totalXP == 90)
+        #expect(reloaded.snapshot(at: now).perfectParries == 1)
     }
 
     private var utc: Calendar {

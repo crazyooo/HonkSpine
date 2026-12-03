@@ -1,6 +1,12 @@
 import SwiftUI
 import HonkSpineCore
 
+private final class MenuActionBox: NSObject {
+    let handler: () -> Void
+    init(_ handler: @escaping () -> Void) { self.handler = handler }
+    @objc func run() { handler() }
+}
+
 private class PassivePanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -32,10 +38,52 @@ private final class FullScreenAlertPanel: NSPanel {
 }
 private final class PetHost: NSHostingView<DesktopPetView> {
     var onToggleControl: (() -> Void)?
+    var onDoubleClick: (() -> Void)?
+    var onPetRubbed: (() -> Void)?
+    var onRightMenu: ((NSEvent, NSView) -> Void)?
+    private var tracking: NSTrackingArea?
+    private var lastHoverPoint: NSPoint?
+    private var hoverTravel: CGFloat = 0
+    private var lastRubAt = Date.distantPast
+
     required init(rootView: DesktopPetView) { super.init(rootView: rootView) }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds,
+                                  options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if let prev = lastHoverPoint {
+            let step = hypot(pt.x - prev.x, pt.y - prev.y)
+            if step < 40 { hoverTravel += step }
+            if hoverTravel >= 140 && Date().timeIntervalSince(lastRubAt) >= 4.0 {
+                hoverTravel = 0
+                lastRubAt = Date()
+                onPetRubbed?()
+            }
+        }
+        lastHoverPoint = pt
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        lastHoverPoint = nil
+        hoverTravel = 0
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            onDoubleClick?()
+            return
+        }
         guard let window else { return }
         let startLocation = NSEvent.mouseLocation
         let startOrigin = window.frame.origin
@@ -55,8 +103,9 @@ private final class PetHost: NSHostingView<DesktopPetView> {
             }
         }
     }
+
     override func rightMouseDown(with event: NSEvent) {
-        onToggleControl?()
+        onRightMenu?(event, self)
     }
 }
 private final class ToastHost: NSHostingView<CritiqueToastView> {
@@ -66,7 +115,7 @@ private final class FullScreenAlertHost: NSHostingView<FullScreenCritiqueView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 final class FloatingPanelController: NSObject, NSWindowDelegate {
-    private let pet = PetPanel(size: NSSize(width: 184, height: 146))
+    private let pet = PetPanel(size: NSSize(width: 210, height: 164))
     private let toast = ToastPanel(size: NSSize(width: 286, height: 138))
     private var fullScreenAlerts: [FullScreenAlertPanel] = []
     private let control: NSWindow
@@ -94,6 +143,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         pet.hasShadow = false; pet.isMovableByWindowBackground = false
         let petHost = PetHost(rootView: DesktopPetView(model: model))
         petHost.onToggleControl = { [weak self] in self?.toggleControlPanel() }
+        petHost.onDoubleClick = { [weak model] in model?.pokeGooseReaction() }
+        petHost.onPetRubbed = { [weak model] in model?.petLoveReaction() }
+        petHost.onRightMenu = { [weak self] event, view in self?.showPetContextMenu(event: event, in: view) }
         pet.contentView = petHost
         toast.contentView = ToastHost(rootView: CritiqueToastView(model: model))
         let visible = NSScreen.main?.visibleFrame ?? .zero
@@ -103,7 +155,31 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             if NSScreen.screens.contains(where: { $0.visibleFrame.contains(NSRect(origin: p, size: pet.frame.size)) }) { position = p }
         }
         pet.setFrameOrigin(position)
+        model.petCenterOnScreen = CGPoint(x: pet.frame.midX, y: pet.frame.midY)
         pet.delegate = self
+    }
+    private func showPetContextMenu(event: NSEvent, in view: NSView) {
+        let menu = NSMenu()
+        menu.addItem(makeItem("打开 / 收起指挥台") { [weak self] in self?.toggleControlPanel() })
+        menu.addItem(makeItem("🧘 做 15 秒颈椎操 (+100 XP)") { [weak self] in
+            self?.showControlPanel()
+            self?.model?.startStretchGame()
+        })
+        menu.addItem(makeItem("💖 摸摸大鹅") { [weak self] in self?.model?.petLoveReaction() })
+        menu.addItem(makeItem("📣 试听暴击") { [weak self] in self?.model?.simulate() })
+        menu.addItem(.separator())
+        menu.addItem(makeItem(model?.truceUntil == nil ? "☕ 休战 30 分钟" : "▶️ 恢复巡逻") { [weak self] in self?.model?.toggleTruce() })
+        menu.addItem(makeItem(model?.closed == true ? "👀 睁眼开摄像头" : "🙈 闭眼灭绿灯") { [weak self] in self?.model?.toggleEyes() })
+        menu.addItem(.separator())
+        menu.addItem(makeItem("退出大鹅督察") { NSApp.terminate(nil) })
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+    }
+    private func makeItem(_ title: String, handler: @escaping () -> Void) -> NSMenuItem {
+        let box = MenuActionBox(handler)
+        let item = NSMenuItem(title: title, action: #selector(MenuActionBox.run), keyEquivalent: "")
+        item.target = box
+        item.representedObject = box
+        return item
     }
     func showPet() { pet.orderFrontRegardless() }
     func movePetToControlScreen() {
@@ -111,6 +187,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         guard let visible = targetScreen?.visibleFrame else { return }
         let p = NSPoint(x: visible.maxX - pet.frame.width - 24, y: visible.minY + 24)
         pet.setFrameOrigin(p)
+        model?.petCenterOnScreen = CGPoint(x: pet.frame.midX, y: pet.frame.midY)
         UserDefaults.standard.set(NSStringFromPoint(p), forKey: "petOrigin")
         pet.orderFrontRegardless()
     }
@@ -142,6 +219,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
     func windowDidMove(_ notification: Notification) {
         guard (notification.object as? NSWindow) === pet else { return }
+        model?.petCenterOnScreen = CGPoint(x: pet.frame.midX, y: pet.frame.midY)
         UserDefaults.standard.set(NSStringFromPoint(pet.frame.origin), forKey: "petOrigin")
         if toast.isVisible { placeToast() }
     }

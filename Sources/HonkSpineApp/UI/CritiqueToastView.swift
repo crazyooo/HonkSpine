@@ -136,17 +136,43 @@ struct FullScreenCritiqueView: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 16)
 
-                        Text(model.simulated ? "演示模式（8 秒后自动关闭，或点击下方按钮立即退出）" : "立刻挺直腰板稳住 2 秒即可自动解除警报！")
+                        Text(model.simulated ? "演示模式（8 秒后自动关闭，或点击下方按钮立即退出）" : "立刻挺直腰板稳住 2 秒即可充能弹飞大鹅！")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Color(red: 0.55, green: 0.94, blue: 0.72))
                             .padding(.top, 2)
+
+                        // Live upright recovery charge bar
+                        if !model.simulated {
+                            VStack(spacing: 4) {
+                                HStack {
+                                    Text("⚡ 挺直充能解除进度").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.8))
+                                    Spacer()
+                                    Text("\(Int(model.recoveryProgress * 100))%")
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .foregroundStyle(Color(red: 0.32, green: 0.96, blue: 0.62))
+                                }
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Color.white.opacity(0.14))
+                                        Capsule()
+                                            .fill(LinearGradient(colors: [Color(red: 0.18, green: 0.85, blue: 0.54), Color(red: 0.45, green: 0.98, blue: 0.65)],
+                                                                 startPoint: .leading, endPoint: .trailing))
+                                            .frame(width: max(6, geo.size.width * CGFloat(model.recoveryProgress)))
+                                            .animation(.easeOut(duration: 0.12), value: model.recoveryProgress)
+                                    }
+                                }
+                                .frame(height: 10)
+                            }
+                            .frame(maxWidth: 360)
+                            .padding(.top, 6)
+                        }
                     }
 
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         Button(action: model.correct) {
                             Label("我现在很直（解除并校准）", systemImage: "checkmark.shield.fill")
-                                .font(.system(size: 14, weight: .bold))
-                                .padding(.horizontal, 18).padding(.vertical, 11)
+                                .font(.system(size: 13.5, weight: .bold))
+                                .padding(.horizontal, 16).padding(.vertical, 10)
                                 .background(
                                     LinearGradient(colors: [Color(red: 0.22, green: 0.92, blue: 0.56), Color(red: 0.14, green: 0.76, blue: 0.48)],
                                                    startPoint: .leading, endPoint: .trailing),
@@ -156,13 +182,23 @@ struct FullScreenCritiqueView: View {
                         }
                         .buttonStyle(.plain)
 
+                        Button(action: model.bribeGoose) {
+                            Label("花 10 XP 贿赂大鹅(5m)", systemImage: "dollarsign.circle.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .background(Color(red: 0.98, green: 0.76, blue: 0.20).opacity(0.24), in: Capsule())
+                                .overlay(Capsule().stroke(Color(red: 1.0, green: 0.80, blue: 0.26).opacity(0.75), lineWidth: 1.2))
+                                .foregroundStyle(Color(red: 1.0, green: 0.86, blue: 0.38))
+                        }
+                        .buttonStyle(.plain)
+
                         Button {
                             model.dismissToast()
                             if model.truceUntil == nil { model.toggleTruce() }
                         } label: {
-                            Label("休战 30 分钟", systemImage: "cup.and.saucer.fill")
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .padding(.horizontal, 16).padding(.vertical, 11)
+                            Text("休战30m")
+                                .font(.system(size: 13, weight: .semibold))
+                                .padding(.horizontal, 13).padding(.vertical, 10)
                                 .background(Color.white.opacity(0.14), in: Capsule())
                                 .foregroundStyle(.white)
                         }
@@ -172,8 +208,8 @@ struct FullScreenCritiqueView: View {
                             model.dismissToast()
                         } label: {
                             Text("先放过我")
-                                .font(.system(size: 13, weight: .medium))
-                                .padding(.horizontal, 14).padding(.vertical, 11)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .padding(.horizontal, 12).padding(.vertical, 10)
                                 .background(Color.white.opacity(0.08), in: Capsule())
                                 .foregroundStyle(.white.opacity(0.75))
                         }

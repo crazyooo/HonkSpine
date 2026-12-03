@@ -3,6 +3,7 @@ import Foundation
 
 public struct DailyRecord: Codable {
     public var xp = 0, longestStreak = 0, critiques = 0
+    public var perfectParries: Int? = nil
     public var slots = Array(repeating: 0, count: 144)
     public var minuteXP: [Int: Int]? = nil
 }
@@ -19,7 +20,7 @@ public final class GameStatsStore {
         var lastSeen: Date?
     }
     private struct PendingDayDelta {
-        var xp = 0, critiques = 0, longestStreak = 0
+        var xp = 0, critiques = 0, parries = 0, longestStreak = 0
         var minuteXP: [Int: Int] = [:]
     }
     private let file: URL
@@ -79,6 +80,14 @@ public final class GameStatsStore {
             let key = day(date)
             ledger.days[key, default: DailyRecord()].critiques += 1
             pendingDays[key, default: PendingDayDelta()].critiques += 1
+            dirty = true
+        }
+        if case .perfectParry = update.event {
+            let key = day(date)
+            var rec = ledger.days[key] ?? DailyRecord()
+            rec.perfectParries = (rec.perfectParries ?? 0) + 1
+            ledger.days[key] = rec
+            pendingDays[key, default: PendingDayDelta()].parries += 1
             dirty = true
         }
         switch update.state {
@@ -142,6 +151,47 @@ public final class GameStatsStore {
         return s > 0 ? record.slots[s - 1] : 0
     }
 
+    public func awardBonusXP(_ amount: Int, at date: Date) {
+        guard amount > 0 else { return }
+        let key = day(date)
+        let minute = minuteOfDay(date)
+        var rec = ledger.days[key] ?? DailyRecord()
+        rec.xp += amount
+        for index in slot(date)..<144 { rec.slots[index] += amount }
+        var byMinute = rec.minuteXP ?? [:]
+        byMinute[minute, default: 0] += amount
+        rec.minuteXP = byMinute
+        ledger.days[key] = rec
+        ledger.totalXP += amount
+        pendingTotalXP += amount
+        pendingDays[key, default: PendingDayDelta()].xp += amount
+        pendingDays[key, default: PendingDayDelta()].minuteXP[minute, default: 0] += amount
+        dirty = true
+    }
+
+    @discardableResult
+    public func spendXP(_ amount: Int, at date: Date) -> Bool {
+        guard amount > 0, ledger.totalXP >= amount else { return false }
+        let key = day(date)
+        let minute = minuteOfDay(date)
+        var rec = ledger.days[key] ?? DailyRecord()
+        let dayDeduct = min(rec.xp, amount)
+        if dayDeduct > 0 {
+            rec.xp -= dayDeduct
+            for index in slot(date)..<144 { rec.slots[index] = max(0, rec.slots[index] - dayDeduct) }
+            var byMinute = rec.minuteXP ?? [:]
+            byMinute[minute, default: 0] -= dayDeduct
+            rec.minuteXP = byMinute
+            pendingDays[key, default: PendingDayDelta()].xp -= dayDeduct
+            pendingDays[key, default: PendingDayDelta()].minuteXP[minute, default: 0] -= dayDeduct
+        }
+        ledger.days[key] = rec
+        ledger.totalXP -= amount
+        pendingTotalXP -= amount
+        dirty = true
+        return true
+    }
+
     public func snapshot(at date: Date) -> GameSnapshot {
         let today = ledger.days[day(date)] ?? DailyRecord()
         let yesterday = calendar.date(byAdding: .day, value: -1, to: date).flatMap { ledger.days[day($0)] }
@@ -151,7 +201,8 @@ public final class GameStatsStore {
             level += 1
         }
         return GameSnapshot(totalXP: ledger.totalXP, level: level, todayXP: today.xp,
-                            longestStreak: today.longestStreak, critiques: today.critiques, streak: ledger.streak,
+                            longestStreak: today.longestStreak, critiques: today.critiques,
+                            perfectParries: today.perfectParries ?? 0, streak: ledger.streak,
                             deltaVsYesterdayAtSameTime: yesterday.map { today.xp - cumulativeXP(in: $0, at: date) })
     }
 
@@ -170,16 +221,17 @@ public final class GameStatsStore {
                 return
             }
             var disk = try Self.decodeLedger(from: file)
-            disk.totalXP += pendingTotalXP
+            disk.totalXP = max(0, disk.totalXP + pendingTotalXP)
             for (key, delta) in pendingDays {
                 var rec = disk.days[key] ?? DailyRecord()
-                rec.xp += delta.xp
+                rec.xp = max(0, rec.xp + delta.xp)
                 rec.critiques += delta.critiques
+                if delta.parries > 0 { rec.perfectParries = (rec.perfectParries ?? 0) + delta.parries }
                 rec.longestStreak = max(rec.longestStreak, delta.longestStreak)
                 var byMinute = rec.minuteXP ?? [:]
                 for (minute, pts) in delta.minuteXP {
                     byMinute[minute, default: 0] += pts
-                    for index in (minute / 10)..<144 { rec.slots[index] += pts }
+                    for index in (minute / 10)..<144 { rec.slots[index] = max(0, rec.slots[index] + pts) }
                 }
                 if !byMinute.isEmpty { rec.minuteXP = byMinute }
                 disk.days[key] = rec
