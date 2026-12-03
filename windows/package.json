@@ -1,0 +1,45 @@
+{
+  "name": "honkspine-windows",
+  "version": "0.3.0",
+  "description": "HonkSpine 大鹅坐姿指挥台",
+  "author": "HonkSpine",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "test": "node --test",
+    "start": "electron .",
+    "dist:win": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "@mediapipe/tasks-vision": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-1.0.1.tgz",
+    "electron": "42.4.1",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "com.crazymaxcode.honkspine",
+    "productName": "HonkSpine",
+    "asarUnpack": [
+      "assets/icon.png",
+      "assets/icon.ico"
+    ],
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "artifactName": "HonkSpine-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "HonkSpine-Portable-${version}-${arch}.${ext}"
+    }
+  },
+  "type": "module"
+}

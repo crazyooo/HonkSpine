@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="styles.css" />
+    <title>坐姿警报</title>
+  </head>
+  <body class="alert">
+    <main class="alertCard">
+      <small>HONKSPINE / 坐姿警报</small>
+      <h1>大鹅盯上你了</h1>
+      <p id="message">轻轻收下巴，放松肩膀。</p>
+      <label for="charge">挺直充能</label
+      ><progress id="charge" max="2" value="0"></progress>
+      <div class="buttons">
+        <button data-act="straight">我现在很直</button
+        ><button data-act="bribe">花 10 XP 贿赂（5 分钟）</button
+        ><button data-act="truce">休战 30 分钟</button
+        ><button data-act="dismiss">先放过我 · Esc</button>
+      </div>
+      <output id="notice" aria-live="polite"></output>
+    </main>
+    <script type="module" src="alert.js"></script>
+  </body>
+</html>

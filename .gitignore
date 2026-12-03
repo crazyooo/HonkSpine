@@ -5,3 +5,9 @@ dist/
 server/data/
 server/__pycache__/
 *.pyc
+windows/node_modules/
+windows/dist/
+windows/assets/wasm/
+windows/assets/vision_bundle.mjs
+windows/assets/*.task
+windows/assets/*.part

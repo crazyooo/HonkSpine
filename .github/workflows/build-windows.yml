@@ -1,0 +1,85 @@
+name: Build Windows client
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - name: Verify package version matches release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tagVer = $env:GITHUB_REF_NAME.TrimStart('v')
+          $pkgVer = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($pkgVer -ne $tagVer) {
+            throw "windows/package.json version ($pkgVer) does not match tag ($env:GITHUB_REF_NAME)"
+          }
+      - run: npm ci
+      - run: npm test
+      - run: node scripts/prepare-assets.mjs
+      - run: npm run dist:win
+      - name: Verify packaged assets and both Windows executables
+        shell: pwsh
+        run: |
+          $pkgVer = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          foreach ($kind in 'Setup', 'Portable') {
+            $exe = "dist/HonkSpine-$kind-$pkgVer-x64.exe"
+            if (!(Test-Path $exe) -or (Get-Item $exe).Length -le 0) {
+              throw "Missing or empty $exe"
+            }
+          }
+          foreach ($req in @(
+            'dist/win-unpacked/HonkSpine.exe',
+            'dist/win-unpacked/resources/app.asar',
+            'dist/win-unpacked/resources/app.asar.unpacked/assets/icon.png'
+          )) {
+            if (!(Test-Path $req)) { throw "Missing packaged resource: $req" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HonkSpine-Windows
+          path: windows/dist/HonkSpine-*-x64.exe
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HonkSpine-Windows
+          path: packages
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem -Path packages/HonkSpine-*-x64.exe | ForEach-Object { $_.FullName })
+          if ($packages.Count -ne 2) { throw "Expected 2 Windows executables, found $($packages.Count)" }
+          gh release view "$env:TAG" --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "$env:TAG" @packages --repo "$env:GITHUB_REPOSITORY" --verify-tag --generate-notes --draft
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --draft=false
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release upload "$env:TAG" @packages --repo "$env:GITHUB_REPOSITORY" --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

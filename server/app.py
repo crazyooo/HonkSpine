@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, urlparse
 
 TZ_OFFSET_HOURS = int(os.environ.get("HONK_TZ_OFFSET_HOURS", "8"))
 APP_TZ = dt.timezone(dt.timedelta(hours=TZ_OFFSET_HOURS))
-DOWNLOAD_URL = os.environ.get("HONK_DOWNLOAD_URL", "https://github.com/crazyooo/HonkSpine")
+DOWNLOAD_URL = os.environ.get("HONK_DOWNLOAD_URL", "https://github.com/crazyooo/HonkSpine/releases/latest")
 SITE_TITLE = os.environ.get("HONK_SITE_TITLE", "HonkSpine · 大鹅督察实时脊柱天梯")
 
 ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -712,14 +712,14 @@ WEB_HTML = """<!DOCTYPE html>
   <nav class="nav">
     <a class="brand" href="#top">
       <span>🦢 HonkSpine · 大鹅督察</span>
-      <span class="brand-pill">macOS 14+ · 100% 本地视觉</span>
+      <span class="brand-pill">macOS &amp; Windows · 100% 本地视觉</span>
     </a>
     <div class="nav-links">
       <a class="link" href="#origin">为什么做它</a>
       <a class="link" href="#gameplay">核心玩法</a>
       <a class="link" href="#leaderboard">实时天梯</a>
       <a class="link" href="https://github.com/crazyooo/HonkSpine" target="_blank" rel="noopener">GitHub</a>
-      <a class="btn-primary" href="__DOWNLOAD_URL__" target="_blank" rel="noopener">⬇ 下载 macOS 版</a>
+      <a class="btn-primary" href="__DOWNLOAD_URL__" target="_blank" rel="noopener">⬇ 下载 macOS / Win 版</a>
     </div>
   </nav>
 
@@ -729,15 +729,15 @@ WEB_HTML = """<!DOCTYPE html>
       <div class="eyebrow">⚡ 把“别驼背”变成一款会上瘾的桌面养成小游戏</div>
       <h1>别再当电脑前的碳基大虾。<br><span class="accent">养一只活眼盯你坐直的大鹅。</span></h1>
       <p class="hero-desc">
-        纯原生 macOS 菜单栏常驻应用。基于 Apple Vision 本机神经网络引擎实时追踪人脸与上半身骨架——
+        支持 <strong>macOS（纯原生 Swift + Apple Vision）</strong> 与 <strong>Windows（Electron + 本地离线 MediaPipe）</strong> 双端桌面应用——
         <strong>画面 100% 留在本机内存、绝不上传</strong>。你腰板挺直它给你攒 XP 戴皇冠，你一驼背它直接全屏红光震屏 + 中文毒舌语音暴击！
       </p>
       <div class="hero-actions">
-        <a class="btn-primary" href="__DOWNLOAD_URL__" target="_blank" rel="noopener">⬇ 免费下载 macOS 成品版</a>
+        <a class="btn-primary" href="__DOWNLOAD_URL__" target="_blank" rel="noopener">⬇ 免费下载 macOS / Windows 成品</a>
         <a class="btn-ghost" href="#leaderboard">🏆 围观实时脊柱天梯</a>
       </div>
       <div class="install-tip">
-        <span>首次打开放行命令：</span>
+        <span>macOS 首次放行（Win 直接双击 exe）：</span>
         <code id="cmdText">xattr -cr /Applications/HonkSpine.app</code>
         <button class="copy-mini" id="copyCmd">复制</button>
       </div>
@@ -912,7 +912,7 @@ WEB_HTML = """<!DOCTYPE html>
   </section>
 
   <footer>
-    <div>🦢 <strong>HonkSpine</strong> · Open-source macOS Posture Pet Game (MIT) · Powered by <a href="https://crazymaxcode.com" target="_blank" rel="noopener">crazymaxcode.com</a></div>
+    <div>🦢 <strong>HonkSpine</strong> · Open-source macOS &amp; Windows Posture Pet Game (MIT) · Powered by <a href="https://crazymaxcode.com" target="_blank" rel="noopener">crazymaxcode.com</a></div>
     <div>
       <a href="https://github.com/crazyooo/HonkSpine" target="_blank" rel="noopener">GitHub 源码</a> ·
       <a href="__DOWNLOAD_URL__" target="_blank" rel="noopener">最新 Release 下载</a>
@@ -1024,7 +1024,7 @@ async function load() {
       tbody.innerHTML = `
         <tr><td colspan="6" class="empty-box">
           <strong>🏆 榜首虚位以待，成为今天第一个挺直的人！</strong>
-          打开 macOS 客户端，3 步就能直接冲上全服第 1 名：
+          打开 macOS / Windows 客户端，3 步就能直接冲上全服第 1 名：
           <div class="steps-inline">
             <span>① 下载并打开 HonkSpine</span>
             <span>② 指挥台右下角切「联机」填昵称</span>

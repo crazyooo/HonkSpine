@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="styles.css" />
+    <title>桌面大鹅</title>
+  </head>
+  <body class="pet">
+    <output id="bubble" aria-live="polite"></output>
+    <svg
+      id="goose"
+      viewBox="0 0 210 170"
+      role="button"
+      tabindex="0"
+      aria-label="大鹅，点击切换指挥台，拖动移动位置"
+    >
+      <defs>
+        <radialGradient id="feather">
+          <stop stop-color="#fff" />
+          <stop offset=".72" stop-color="#f6f9f3" />
+          <stop offset="1" stop-color="#c4d9d5" />
+        </radialGradient>
+        <radialGradient id="halo">
+          <stop stop-color="#ffdf8a" />
+          <stop offset="1" stop-color="#ffeaab" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      <ellipse id="light" cx="108" cy="93" rx="96" ry="78" fill="url(#halo)" />
+      <ellipse cx="106" cy="153" rx="62" ry="8" fill="#172c31" opacity=".27" />
+      <g id="bird" stroke-linejoin="round">
+        <path
+          d="M88 139q-15 8-18 14 10 5 30-1l3-15m11 2-1 14q16 6 29-1-5-9-14-13"
+          fill="#efa346"
+        />
+        <path
+          d="M40 102q-11-7-15-17-3 25 13 43 25 31 78 17 38-10 34-44l-2-25c17-14 14-39-1-50-21-16-55-10-64 13-7 16-2 29 6 40l-4 15c-11 16-27 16-45 8z"
+          fill="url(#feather)"
+          stroke="#aac3bc"
+          stroke-width="2.5"
+        />
+        <path d="M44 118q23 20 49-4-7 25-34 21" fill="#dfebe6" />
+        <g id="eyes" fill="#fff" stroke="#495854" stroke-width="1.6">
+          <ellipse cx="112" cy="51" rx="13" ry="16" />
+          <ellipse cx="141" cy="48" rx="10" ry="13" />
+          <g class="pupils" fill="#182328" stroke="none">
+            <ellipse cx="114" cy="53" rx="6.8" ry="9" />
+            <ellipse cx="142" cy="50" rx="5.8" ry="7.5" />
+            <g fill="white">
+              <circle cx="116" cy="49" r="2.8" />
+              <circle cx="144" cy="47" r="2.5" />
+            </g>
+          </g>
+        </g>
+        <path
+          id="smile"
+          d="M101 54q9-13 20-2m11-2q8-10 16-1"
+          fill="none"
+          stroke="#293438"
+          stroke-linecap="round"
+          stroke-width="4"
+        />
+        <path
+          d="M125 65q13-9 25-5l17 4q10 5-4 10-22 8-38-1z"
+          fill="#ffae48"
+          stroke="#d58539"
+          stroke-width="2"
+        />
+        <path d="M132 72q17 1 30-4" fill="none" stroke="#c77e39" />
+        <path d="M96 89l13 5 16-8 1 18-16-6-15 8z" fill="#126c54" />
+        <circle cx="110" cy="96" r="4" fill="#194e42" />
+        <g id="shades" fill="#172030" stroke="#233645" stroke-width="3">
+          <path d="M97 44l28 1-4 14q-15 9-21-5zm32 0 24-4-2 13q-11 10-18 2z" />
+          <path d="M122 48l11-2" />
+        </g>
+        <path
+          id="crown"
+          d="M92 27l-3-16 11 6 6-13 9 11 12-8-4 17z"
+          fill="#ffcc52"
+          stroke="#c99232"
+          stroke-width="2"
+        />
+      </g>
+      <text id="bomb" x="168" y="113" font-size="22">💣</text>
+    </svg>
+    <script type="module" src="pet.js"></script>
+  </body>
+</html>

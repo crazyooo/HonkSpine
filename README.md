@@ -1,10 +1,10 @@
 # 🦢 HonkSpine · 大鹅督察
 
-> 一款纯原生、100% 本地视觉检测的 **macOS 摄像头坐姿桌宠小游戏**。  
+> 一款 100% 本地视觉检测的 **macOS & Windows 跨平台摄像头坐姿桌宠小游戏**。  
 > 桌面角落蹲着一只用两只活眼睛死死盯你鼠标的大鹅督察——你腰板挺直它给你攒 XP 戴皇冠，你一驼背它直接全屏红光震屏 + 中文语音暴击！
 
 🌐 **全服实时脊柱天梯**：https://goose.crazymaxcode.com  
-📦 **macOS 成品下载（免编译）**：[GitHub Releases (Latest)](https://github.com/crazyooo/HonkSpine/releases/latest)
+📦 **macOS / Windows 成品下载（免编译）**：[GitHub Releases (Latest)](https://github.com/crazyooo/HonkSpine/releases/latest)
 
 ---
 
@@ -38,16 +38,26 @@
 
 ## 快速安装与构建
 
-### 方式 A：直接下载成品（推荐，Apple Silicon macOS 14+）
-1. 前往 [Releases](https://github.com/crazyooo/HonkSpine/releases/latest) 下载 `HonkSpine-v0.2.0-macOS-arm64.zip` 并解压，将 `HonkSpine.app` 拖进 `/Applications`；
-2. 首次打开若 macOS 提示“无法验证开发者”（个人开源软件未走付费公证），在终端执行一行放行即可双击启动：
+### 方式 A：直接下载成品（推荐，支持 macOS & Windows）
+- **Windows 10/11 (x64)**：前往 [Releases](https://github.com/crazyooo/HonkSpine/releases/latest) 下载 `HonkSpine-Setup-0.3.0-x64.exe`（安装包）或 `HonkSpine-Portable-0.3.0-x64.exe`（绿色免安装版），双击运行即可（100% 本地离线 MediaPipe 视觉模型，无需联网下载，画面不离本机；如遇 Windows SmartScreen 提示点击「更多信息 → 仍要运行」）。
+- **macOS 14+ (Apple Silicon)**：前往 [Releases](https://github.com/crazyooo/HonkSpine/releases/latest) 下载 `HonkSpine-v0.3.0-macOS-arm64.zip`（或最新 macOS 压缩包）并解压，将 `HonkSpine.app` 拖进 `/Applications`；首次打开若提示“无法验证开发者”，执行一行放行即可双击启动：
 
 ```bash
 xattr -cr /Applications/HonkSpine.app
 open /Applications/HonkSpine.app
 ```
 
-### 方式 B：本机从源码构建
+### 方式 B：Windows 从源码构建（Node.js 22+）
+```bash
+cd windows
+npm ci
+npm test
+node scripts/prepare-assets.mjs
+npm run dist:win
+```
+详细说明见 [`windows/README.md`](./windows/README.md)。
+
+### 方式 C：macOS 从源码构建
 环境要求：**macOS 14+**、**Swift 6 Command Line Tools**（无需完整 Xcode）、构建期 **Python 3**（离线生成大鹅贴图、WAV 音效与系统 `Tingting` 中文语音包）。
 
 ```bash
@@ -122,12 +132,20 @@ HonkSpine/
 ├── Sources/
 │   ├── HonkSpineCore/        # 纯逻辑与可测模块：几何算法、双基准状态机、统计账本、天梯与战报
 │   └── HonkSpineApp/         # macOS 原生应用：Vision 人脸+骨架、CoreAudio 守卫、活眼桌宠、指挥台、全屏暴击与联机同步
-├── Tests/HonkSpineCoreTests/ # 核心算法与状态机单元测试
+├── Tests/HonkSpineCoreTests/ # macOS 核心算法与状态机单元测试
+├── windows/                  # Windows 客户端（Electron + 本地离线 MediaPipe 视觉 + 与 macOS 同源核心规则与联机协议）
+├── .github/workflows/        # GitHub Actions 自动构建并发布 Windows Setup + Portable .exe
 ├── server/                   # VPS 自托管联机后端（Python 3 + SQLite + 公开实时网页榜 + Docker）
-└── scripts/                  # 离线贴图/音效/语音/ICNS 生成与 Release 打包脚本
+└── scripts/                  # macOS 离线贴图/音效/语音/ICNS 生成与 Release 打包脚本
 ```
 
 ## 更新日志（Changelog）
+
+### v0.3.0
+- 🪟 **正式推出 Windows 版客户端**（`Setup` 安装包 + `Portable` 绿色免安装版，GitHub Actions `windows-latest` 自动构建）：
+  - 基于 Electron + **100% 本地离线 MediaPipe**（WASM 与 `.task` 模型全部内置，零云端推理），支持活眼追视透明桌宠、实时 HUD 骨架调试、双视角工位存档、预警拆弹 & 极限招架、15 秒颈椎操（+100 XP）、全屏多屏红光暴击 + 贿赂大鹅、系统托盘 & 开机自启；
+  - 共享 `https://goose.crazymaxcode.com` 全服天梯、好友房与「📣 隔空嘎 TA 一下」，macOS 与 Windows 朋友可跨平台同房 PK！
+- 🌐 **官网与落地页升级**：更新双端下载入口、暗夜视觉优化与全服实时天梯展示。
 
 ### v0.2.0
 - 🌐 **全服 & 好友联机排行榜上线**（默认接入 `https://goose.crazymaxcode.com`）：支持全服日/周榜、6 位邀请码好友房、「📣 隔空嘎 TA 一下」远程提醒、以及自带的公开实时网页榜 + VPS 自托管 Docker 方案。
