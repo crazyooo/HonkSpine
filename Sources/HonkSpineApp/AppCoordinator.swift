@@ -65,13 +65,31 @@ final class AppCoordinator: ObservableObject {
     @Published var launchAtLogin = false
     @Published private(set) var launchAtLoginNeedsApproval = false
     @Published var leaderboardExpanded = false
+    @Published var leaderboardOnlineTab = false
+    @Published var onlineEnabled: Bool { didSet { defaults.set(onlineEnabled, forKey: "onlineEnabled"); if onlineEnabled { syncOnlineNow() } } }
+    @Published var onlineServerURL: String { didSet { defaults.set(onlineServerURL, forKey: "onlineServerURL") } }
+    @Published var onlineNickname: String { didSet { defaults.set(onlineNickname, forKey: "onlineNickname") } }
+    @Published var onlineShareGlobal: Bool { didSet { defaults.set(onlineShareGlobal, forKey: "onlineShareGlobal") } }
+    @Published var onlineRoomCode: String { didSet { defaults.set(onlineRoomCode, forKey: "onlineRoomCode") } }
+    @Published var onlineRoomName: String { didSet { defaults.set(onlineRoomName, forKey: "onlineRoomName") } }
+    @Published var onlineScope = "global" // "global" | "room"
+    @Published var onlinePeriod = "today" // "today" | "week"
+    @Published var roomCodeInput = ""
+    @Published private(set) var onlineEntries: [OnlineBoardEntry] = []
+    @Published private(set) var onlineStatusText = ""
+    @Published private(set) var onlineSyncing = false
+    @Published var onlineConfigExpanded = false
     @Published var debugExpanded = false
+    var myUserUUIDString: String { stats?.userUUID.uuidString ?? fallbackUserUUID }
     var previewSession: AVCaptureSession { camera.previewSession }
     var statusChanged: ((String) -> Void)?
     private let defaults = UserDefaults.standard
     private let scenesFile: URL
+    private let fallbackUserUUID: String
     private let camera = CameraCaptureService(), guardService = SystemGuardService(), hotkeys = GlobalHotKeyManager()
     private let audio: SoundFeedbackPlayer
+    private let online = OnlineSyncService()
+    private var onlineTimer: Timer?
     private var stats: GameStatsStore?
     private var machine = PostureStateMachine(), baseline: CalibrationBaseline?, secondaryBaseline: CalibrationBaseline?
     private var stretchHoldSince: Double?
@@ -94,6 +112,13 @@ final class AppCoordinator: ObservableObject {
     init() {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("HonkSpine")
         scenesFile = root.appendingPathComponent("scenes.json")
+        if let savedFallback = defaults.string(forKey: "fallbackUserUUID") {
+            fallbackUserUUID = savedFallback
+        } else {
+            let created = UUID().uuidString
+            defaults.set(created, forKey: "fallbackUserUUID")
+            fallbackUserUUID = created
+        }
         audio = SoundFeedbackPlayer(root: root)
         onboardingCompleted = defaults.bool(forKey: "onboardingCompleted")
         deskLayout = DeskLayout(rawValue: defaults.string(forKey: "deskLayout") ?? "") ?? .sideDisplay
@@ -101,6 +126,14 @@ final class AppCoordinator: ObservableObject {
         audioPolicy = AudioPolicy(rawValue: defaults.string(forKey: "audio") ?? "") ?? .headphonesOnly
         alertIntensity = AlertIntensity(rawValue: defaults.string(forKey: "alertIntensity") ?? "") ?? .fullscreen
         batterySleep = defaults.object(forKey: "battery") as? Bool ?? false
+        onlineEnabled = defaults.bool(forKey: "onlineEnabled")
+        onlineServerURL = defaults.string(forKey: "onlineServerURL") ?? ""
+        onlineNickname = defaults.string(forKey: "onlineNickname") ?? (NSFullUserName().isEmpty ? "大鹅宿主" : NSFullUserName())
+        onlineShareGlobal = defaults.object(forKey: "onlineShareGlobal") as? Bool ?? true
+        onlineRoomCode = defaults.string(forKey: "onlineRoomCode") ?? ""
+        onlineRoomName = defaults.string(forKey: "onlineRoomName") ?? ""
+        leaderboardOnlineTab = defaults.bool(forKey: "onlineEnabled")
+        onlineConfigExpanded = (defaults.string(forKey: "onlineServerURL") ?? "").isEmpty
         refreshLaunchAtLoginStatus()
         closed = defaults.bool(forKey: "closed")
         truceUntil = defaults.object(forKey: "truceUntil") as? Date
@@ -144,6 +177,13 @@ final class AppCoordinator: ObservableObject {
         guardService.ownAudioActive = { [weak self] in self?.audio.active ?? false }
         guardService.onChange = { [weak self] in self?.reconcile() }
         guardService.start()
+        let syncTimer = Timer(timeInterval: 40, repeats: true) { [weak self] _ in
+            guard let self, self.onlineEnabled else { return }
+            self.syncOnlineNow()
+        }
+        RunLoop.main.add(syncTimer, forMode: .common)
+        self.onlineTimer = syncTimer
+        if onlineEnabled { syncOnlineNow() }
     }
 
     private func gate() -> PostureState? {
@@ -315,6 +355,168 @@ final class AppCoordinator: ObservableObject {
         NSPasteboard.general.setString(text, forType: .string)
         notice = "📋 今日脊柱体检战报已复制到剪贴板！"
         showPetBubble(.love, "战报已复制，快去炫耀吧！")
+    }
+
+    private func mappedOnlineStatus() -> String {
+        switch state {
+        case .good, .grace: return "good"
+        case .warning: return "warning"
+        case .critical: return "critical"
+        case .truce: return "truce"
+        default: return "sleeping"
+        }
+    }
+
+    func syncOnlineNow() {
+        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else {
+            onlineStatusText = "请先填写你的 VPS 域名或测试地址"
+            return
+        }
+        onlineSyncing = true
+        let snap = snapshot
+        online.heartbeat(
+            baseURL: base,
+            userUUID: myUserUUIDString,
+            nickname: onlineNickname,
+            level: snap?.level ?? 1,
+            totalXP: snap?.totalXP ?? 0,
+            todayXP: snap?.todayXP ?? 0,
+            streakSeconds: Int(snap?.streak ?? 0),
+            longestStreak: snap?.longestStreak ?? 0,
+            critiques: snap?.critiques ?? 0,
+            perfectParries: snap?.perfectParries ?? 0,
+            status: mappedOnlineStatus(),
+            roomCode: onlineRoomCode.isEmpty ? nil : onlineRoomCode,
+            shareGlobal: onlineShareGlobal
+        ) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let res):
+                if let latest = res.pokes.last {
+                    self.shakenAt = Date()
+                    self.showPetBubble(.annoyed, "📣 \(latest.message)")
+                    if self.audible { self.audio.effect("honk") }
+                }
+                self.refreshOnlineBoard()
+            case .failure(let err):
+                self.onlineSyncing = false
+                self.onlineStatusText = "同步失败：\(err.localizedDescription)"
+            }
+        }
+    }
+
+    func refreshOnlineBoard() {
+        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else { return }
+        if onlineScope == "room" && onlineRoomCode.isEmpty {
+            onlineEntries = []
+            onlineSyncing = false
+            onlineStatusText = "请先创建或输入房间码加入好友房"
+            return
+        }
+        onlineSyncing = true
+        online.fetchLeaderboard(baseURL: base, scope: onlineScope, period: onlinePeriod,
+                                roomCode: onlineRoomCode.isEmpty ? nil : onlineRoomCode) { [weak self] result in
+            guard let self else { return }
+            self.onlineSyncing = false
+            switch result {
+            case .success(let board):
+                self.onlineEntries = board.entries
+                if let rName = board.room_name { self.onlineRoomName = rName }
+                self.onlineStatusText = "已同步 · \(board.period == "today" ? board.day_key : board.week_key)"
+            case .failure(let err):
+                self.onlineStatusText = err.localizedDescription
+            }
+        }
+    }
+
+    func createOnlineRoom() {
+        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else { onlineStatusText = "请先填写服务器地址"; return }
+        onlineSyncing = true
+        let roomTitle = "\(onlineNickname.prefix(8))的护颈小队"
+        online.createRoom(baseURL: base, userUUID: myUserUUIDString, nickname: onlineNickname, roomName: roomTitle) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let res):
+                self.onlineRoomCode = res.room_code
+                self.onlineRoomName = res.room_name
+                self.onlineScope = "room"
+                self.onlineEnabled = true
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(res.room_code, forType: .string)
+                self.notice = "🎉 好友房已创建：\(res.room_code)（已复制，快发给朋友！）"
+                self.syncOnlineNow()
+            case .failure(let err):
+                self.onlineSyncing = false
+                self.onlineStatusText = err.localizedDescription
+            }
+        }
+    }
+
+    func joinOnlineRoom() {
+        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = roomCodeInput.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !base.isEmpty, !code.isEmpty else { onlineStatusText = "请填写服务器地址和房间码"; return }
+        onlineSyncing = true
+        online.joinRoom(baseURL: base, userUUID: myUserUUIDString, nickname: onlineNickname, roomCode: code) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let res):
+                self.onlineRoomCode = res.room_code
+                self.onlineRoomName = res.room_name
+                self.roomCodeInput = ""
+                self.onlineScope = "room"
+                self.onlineEnabled = true
+                self.notice = "✅ 已加入好友房「\(res.room_name)」(\(res.room_code))"
+                self.syncOnlineNow()
+            case .failure(let err):
+                self.onlineSyncing = false
+                self.onlineStatusText = err.localizedDescription
+            }
+        }
+    }
+
+    func leaveOnlineRoom() {
+        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        onlineRoomCode = ""
+        onlineRoomName = ""
+        onlineScope = "global"
+        guard !base.isEmpty else { return }
+        online.leaveRoom(baseURL: base, userUUID: myUserUUIDString) { [weak self] _ in
+            self?.refreshOnlineBoard()
+        }
+    }
+
+    func copyRoomCode() {
+        guard !onlineRoomCode.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(onlineRoomCode, forType: .string)
+        notice = "📋 好友房口令 \(onlineRoomCode) 已复制，快发给朋友！"
+    }
+
+    func pokeOnlinePlayer(_ targetUUID: String) {
+        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else { return }
+        online.poke(baseURL: base, userUUID: myUserUUIDString, targetUUID: targetUUID) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let res):
+                self.notice = "📣 \(res.message ?? "已隔空嘎了 TA 一下！")"
+                if self.audible { self.audio.effect("parry") }
+            case .failure(let err):
+                self.notice = err.localizedDescription
+            }
+        }
+    }
+
+    func openWebLeaderboard() {
+        guard let url = online.webBoardURL(baseURL: onlineServerURL) else {
+            notice = "请先填写你的联机服务器地址"
+            return
+        }
+        NSWorkspace.shared.open(url)
     }
 
     func cancelStretchGame() {
@@ -697,6 +899,7 @@ final class AppCoordinator: ObservableObject {
         do { try stats?.save() } catch { storageNotice = "积分暂未保存，请检查磁盘空间与文件夹权限。" }
     }
     func stop() {
+        onlineTimer?.invalidate(); onlineTimer = nil
         generation += 1; camera.stopSynchronously(generation: generation)
         guardService.stop(); hotkeys.stop(); audio.stop(); save()
     }

@@ -1,0 +1,15 @@
+services:
+  honkspine-server:
+    build: .
+    container_name: honkspine-server
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - PORT=8787
+      - HONK_DB_PATH=/data/honkspine.db
+      - HONK_TZ_OFFSET_HOURS=8
+      - HONK_SITE_TITLE=HonkSpine · 大鹅督察实时脊柱天梯
+      - HONK_DOWNLOAD_URL=https://github.com/crazyooo/HonkSpine
+    volumes:
+      - ./data:/data

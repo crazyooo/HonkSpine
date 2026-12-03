@@ -2,3 +2,6 @@
 dist/
 .DS_Store
 .swiftpm/
+server/data/
+server/__pycache__/
+*.pyc

@@ -1077,69 +1077,278 @@ struct MenuBarPopoverView: View {
 
     @ViewBuilder
     private var leaderboardCard: some View {
-        let board = model.todayLeaderboard()
-        let me = board.first(where: \.isPlayer)
-        let above = me.flatMap { m in board.first(where: { $0.rank == m.rank - 1 }) }
-        VStack(alignment: .leading, spacing: 6) {
-            Button {
-                model.leaderboardExpanded.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Text("🏆 今日脊柱天梯")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.36))
-                    Text("第 \(me?.rank ?? board.count) / \(board.count) 名")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.18), in: Capsule())
-                        .foregroundStyle(Color(red: 0.35, green: 0.95, blue: 0.64))
-                    Spacer()
-                    if let above, let me {
-                        Text("距上名 +\(max(1, above.xp - me.xp)) XP")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.55))
-                    } else {
-                        Text("全服榜首 👑")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.36))
+        let localBoard = model.todayLeaderboard()
+        let localMe = localBoard.first(where: \.isPlayer)
+        let localAbove = localMe.flatMap { m in localBoard.first(where: { $0.rank == m.rank - 1 }) }
+        let onlineMe = model.onlineEntries.first(where: { $0.user_uuid.lowercased() == model.myUserUUIDString.lowercased() })
+
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Button {
+                    model.leaderboardExpanded.toggle()
+                    if model.leaderboardExpanded && model.leaderboardOnlineTab && model.onlineEnabled {
+                        model.refreshOnlineBoard()
                     }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(model.leaderboardOnlineTab ? "🌐 联机脊柱榜" : "🏆 今日天梯")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.36))
+                        if model.leaderboardOnlineTab {
+                            if let onlineMe {
+                                Text("第 \(onlineMe.rank) / \(model.onlineEntries.count)")
+                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.18), in: Capsule())
+                                    .foregroundStyle(Color(red: 0.35, green: 0.95, blue: 0.64))
+                            } else {
+                                Text(model.onlineEnabled ? "已连接" : "未联机")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Color.white.opacity(0.08), in: Capsule())
+                                    .foregroundStyle(.white.opacity(0.65))
+                            }
+                        } else {
+                            Text("第 \(localMe?.rank ?? localBoard.count) / \(localBoard.count)")
+                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.18), in: Capsule())
+                                .foregroundStyle(Color(red: 0.35, green: 0.95, blue: 0.64))
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                // Quick mode toggle: Local NPC vs Online Friends
+                HStack(spacing: 2) {
+                    Button("单机") {
+                        model.leaderboardOnlineTab = false
+                        model.leaderboardExpanded = true
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10, weight: !model.leaderboardOnlineTab ? .bold : .medium))
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(!model.leaderboardOnlineTab ? Color.white.opacity(0.16) : .clear, in: Capsule())
+                    .foregroundStyle(!model.leaderboardOnlineTab ? .white : .white.opacity(0.55))
+
+                    Button("联机") {
+                        model.leaderboardOnlineTab = true
+                        model.leaderboardExpanded = true
+                        if model.onlineEnabled { model.refreshOnlineBoard() }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10, weight: model.leaderboardOnlineTab ? .bold : .medium))
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(model.leaderboardOnlineTab ? Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.26) : .clear, in: Capsule())
+                    .foregroundStyle(model.leaderboardOnlineTab ? Color(red: 0.35, green: 0.95, blue: 0.64) : .white.opacity(0.55))
+                }
+                .padding(2)
+                .background(Color.white.opacity(0.06), in: Capsule())
+
+                Button {
+                    model.leaderboardExpanded.toggle()
+                } label: {
                     Image(systemName: model.leaderboardExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 10))
                         .foregroundStyle(.white.opacity(0.55))
                 }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
             if model.leaderboardExpanded {
-                ScrollView {
-                    VStack(spacing: 4) {
-                        ForEach(board) { row in
-                            HStack(spacing: 6) {
-                                Text("#\(row.rank)")
-                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                    .frame(width: 24, alignment: .leading)
-                                    .foregroundStyle(row.rank <= 3 ? Color(red: 1.0, green: 0.82, blue: 0.34) : .white.opacity(0.55))
-                                Text(row.name)
-                                    .font(.system(size: 11, weight: row.isPlayer ? .bold : .regular))
-                                    .foregroundStyle(row.isPlayer ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.85))
-                                    .lineLimit(1)
-                                Spacer()
-                                Text("\(row.xp) XP")
-                                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(row.isPlayer ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.6))
+                if !model.leaderboardOnlineTab {
+                    // Local NPC Shadow Leaderboard
+                    if let localAbove, let localMe {
+                        Text("距上一名「\(localAbove.name)」还差 +\(max(1, localAbove.xp - localMe.xp)) XP")
+                            .font(.system(size: 10)).foregroundStyle(.white.opacity(0.55))
+                    }
+                    ScrollView {
+                        VStack(spacing: 4) {
+                            ForEach(localBoard) { row in
+                                HStack(spacing: 6) {
+                                    Text("#\(row.rank)")
+                                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                        .frame(width: 24, alignment: .leading)
+                                        .foregroundStyle(row.rank <= 3 ? Color(red: 1.0, green: 0.82, blue: 0.34) : .white.opacity(0.55))
+                                    Text(row.name)
+                                        .font(.system(size: 11, weight: row.isPlayer ? .bold : .regular))
+                                        .foregroundStyle(row.isPlayer ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.85))
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("\(row.xp) XP")
+                                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(row.isPlayer ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.6))
+                                }
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(row.isPlayer ? Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.14) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 6))
                             }
-                            .padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(row.isPlayer ? Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.14) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 6))
                         }
                     }
+                    .frame(maxHeight: 92)
+                } else {
+                    // Online Multiplayer Leaderboard + Friend Room + Poke
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Toggle("开启联机", isOn: $model.onlineEnabled)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .toggleStyle(.switch).controlSize(.mini)
+                            Spacer()
+                            Button(model.onlineConfigExpanded ? "收起配置" : "服务器设置") {
+                                model.onlineConfigExpanded.toggle()
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color(red: 0.45, green: 0.82, blue: 1.0))
+
+                            if !model.onlineServerURL.isEmpty {
+                                Button("网页榜") { model.openWebLeaderboard() }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(Color(red: 0.35, green: 0.92, blue: 0.64))
+                            }
+                            Button(model.onlineSyncing ? "…" : "刷新") { model.syncOnlineNow() }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
+
+                        if model.onlineConfigExpanded {
+                            VStack(alignment: .leading, spacing: 5) {
+                                TextField("VPS 服务器地址（如 https://goose.你的域名.com）", text: $model.onlineServerURL)
+                                    .textFieldStyle(.roundedBorder).font(.system(size: 11))
+                                HStack(spacing: 6) {
+                                    TextField("你的昵称", text: $model.onlineNickname)
+                                        .textFieldStyle(.roundedBorder).font(.system(size: 11))
+                                    Toggle("参与全服", isOn: $model.onlineShareGlobal)
+                                        .font(.system(size: 10.5)).toggleStyle(.checkbox)
+                                }
+                            }
+                            .padding(6)
+                            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                        }
+
+                        // Scope / Period controls
+                        HStack(spacing: 5) {
+                            onlineFilterPill("全服日榜", active: model.onlineScope == "global" && model.onlinePeriod == "today") {
+                                model.onlineScope = "global"; model.onlinePeriod = "today"; model.refreshOnlineBoard()
+                            }
+                            onlineFilterPill("全服周榜", active: model.onlineScope == "global" && model.onlinePeriod == "week") {
+                                model.onlineScope = "global"; model.onlinePeriod = "week"; model.refreshOnlineBoard()
+                            }
+                            onlineFilterPill("好友房", active: model.onlineScope == "room") {
+                                model.onlineScope = "room"; model.refreshOnlineBoard()
+                            }
+                            Spacer()
+                            if model.onlineScope == "room" {
+                                Button(model.onlinePeriod == "today" ? "日榜" : "周榜") {
+                                    model.onlinePeriod = (model.onlinePeriod == "today" ? "week" : "today")
+                                    model.refreshOnlineBoard()
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Color(red: 1.0, green: 0.82, blue: 0.36))
+                            }
+                        }
+
+                        // Friend Room controls when in Room tab
+                        if model.onlineScope == "room" {
+                            if model.onlineRoomCode.isEmpty {
+                                HStack(spacing: 5) {
+                                    Button("创建好友房") { model.createOnlineRoom() }
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(Color(red: 0.18, green: 0.78, blue: 0.52))
+                                        .controlSize(.mini)
+                                    TextField("输入房间码", text: $model.roomCodeInput)
+                                        .textFieldStyle(.roundedBorder).font(.system(size: 10.5))
+                                    Button("加入") { model.joinOnlineRoom() }
+                                        .buttonStyle(.bordered).controlSize(.mini)
+                                }
+                            } else {
+                                HStack(spacing: 6) {
+                                    Text("房间 \(model.onlineRoomCode)")
+                                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(Color(red: 0.36, green: 0.94, blue: 0.64))
+                                    Button("复制口令") { model.copyRoomCode() }
+                                        .buttonStyle(.bordered).controlSize(.mini)
+                                    Spacer()
+                                    Button("退房") { model.leaveOnlineRoom() }
+                                        .buttonStyle(.plain)
+                                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
+                                }
+                            }
+                        }
+
+                        if !model.onlineStatusText.isEmpty {
+                            Text(model.onlineStatusText).font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.5))
+                        }
+
+                        ScrollView {
+                            VStack(spacing: 4) {
+                                if model.onlineEntries.isEmpty {
+                                    Text("暂无联机数据，填好服务器地址并开启联机即可上榜")
+                                        .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.45))
+                                        .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 8)
+                                } else {
+                                    ForEach(model.onlineEntries) { row in
+                                        let isMe = row.user_uuid.lowercased() == model.myUserUUIDString.lowercased()
+                                        HStack(spacing: 5) {
+                                            Text("#\(row.rank)")
+                                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                                .frame(width: 22, alignment: .leading)
+                                                .foregroundStyle(row.rank <= 3 ? Color(red: 1.0, green: 0.82, blue: 0.34) : .white.opacity(0.55))
+                                            Circle()
+                                                .fill(onlineDotColor(row.status))
+                                                .frame(width: 6, height: 6)
+                                            Text(row.nickname)
+                                                .font(.system(size: 11, weight: isMe ? .bold : .regular))
+                                                .foregroundStyle(isMe ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.88))
+                                                .lineLimit(1)
+                                            Spacer()
+                                            Text("\(row.xp) XP")
+                                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                                .foregroundStyle(isMe ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.65))
+                                            if !isMe {
+                                                Button("📣") { model.pokeOnlinePlayer(row.user_uuid) }
+                                                    .buttonStyle(.plain)
+                                                    .help("隔空嘎 TA 一下，提醒挺直腰板")
+                                            }
+                                        }
+                                        .padding(.horizontal, 6).padding(.vertical, 3)
+                                        .background(isMe ? Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.14) : .clear,
+                                                    in: RoundedRectangle(cornerRadius: 6))
+                                    }
+                                }
+                            }
+                        }
+                        .frame(maxHeight: 92)
+                    }
                 }
-                .frame(maxHeight: 96)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
         .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.white.opacity(0.08), lineWidth: 1))
+    }
+
+    private func onlineFilterPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .font(.system(size: 10, weight: active ? .bold : .medium))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(active ? Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.22) : Color.white.opacity(0.06), in: Capsule())
+            .foregroundStyle(active ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.7))
+    }
+
+    private func onlineDotColor(_ status: String) -> Color {
+        switch status {
+        case "good": return Color(red: 0.20, green: 0.88, blue: 0.52)
+        case "warning": return Color(red: 0.98, green: 0.72, blue: 0.18)
+        case "critical": return Color(red: 0.98, green: 0.30, blue: 0.32)
+        default: return Color.white.opacity(0.3)
+        }
     }
 
     private var pauseHint: String {

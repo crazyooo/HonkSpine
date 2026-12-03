@@ -50,6 +50,8 @@ public final class GameStatsStore {
         return decoded
     }
 
+    public var userUUID: UUID { ledger.userUUID }
+
     public static func xpNeededForNextLevel(_ level: Int) -> Int {
         Int(floor(300 * pow(Double(max(1, level)), 1.35)))
     }
