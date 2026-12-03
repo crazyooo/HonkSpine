@@ -105,10 +105,13 @@ class HonkServerTests(unittest.TestCase):
         self.assertEqual(len(bob_hb["pokes"]), 1)
         self.assertIn("大疯狂", bob_hb["pokes"][0]["message"])
 
-        # 8. Public HTML web page renders
+        # 8. Public HTML web page renders with locked dark background
         with urlopen(f"http://127.0.0.1:{self.port}/", timeout=5) as html_resp:
             self.assertEqual(html_resp.status, 200)
-            self.assertIn("HonkSpine", html_resp.read().decode("utf-8"))
+            html = html_resp.read().decode("utf-8")
+            self.assertIn("HonkSpine", html)
+            self.assertIn("background-color: #080c12;", html)
+            self.assertNotIn("class=\"grid-bg\"", html)
 
 
 if __name__ == "__main__":

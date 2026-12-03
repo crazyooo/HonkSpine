@@ -481,23 +481,25 @@ WEB_HTML = """<!DOCTYPE html>
     --muted: #8d9db6;
   }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
+  html {
+    scroll-behavior: smooth;
+    background-color: #080c12;
+    color-scheme: dark;
+  }
   body {
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
-    background:
-      radial-gradient(900px 460px at 78% -4%, rgba(46,229,141,.13), transparent 62%),
-      radial-gradient(760px 420px at 14% 8%, rgba(86,204,242,.08), transparent 60%),
-      linear-gradient(180deg, #0b111b 0%, var(--bg) 38%, #070a0f 100%);
+    background-color: #080c12;
+    background-image:
+      linear-gradient(rgba(255,255,255,.026) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.026) 1px, transparent 1px),
+      radial-gradient(900px 460px at 78% -4%, rgba(46,229,141,.14), transparent 62%),
+      radial-gradient(760px 420px at 14% 8%, rgba(86,204,242,.09), transparent 60%),
+      linear-gradient(180deg, #0c1320 0%, #080c12 42%, #06090e 100%);
+    background-size: 36px 36px, 36px 36px, 100% 100%, 100% 100%, 100% 100%;
     color: var(--text);
     line-height: 1.6;
     min-height: 100vh;
-  }
-  .grid-bg {
-    background-image:
-      linear-gradient(rgba(255,255,255,.022) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,.022) 1px, transparent 1px);
-    background-size: 36px 36px;
   }
   .wrap { max-width: 1040px; margin: 0 auto; padding: 0 22px 84px; }
 
@@ -705,7 +707,7 @@ WEB_HTML = """<!DOCTYPE html>
   }
 </style>
 </head>
-<body class="grid-bg">
+<body>
 <div class="wrap">
   <nav class="nav">
     <a class="brand" href="#top">
