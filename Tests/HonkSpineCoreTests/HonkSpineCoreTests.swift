@@ -25,6 +25,47 @@ struct HonkSpineCoreTests {
             #expect(CalibrationMath.evaluate(sample, baseline: baseline, recentIPD: [], sensitivity: .strict).deviation > 1)
         }
     }
+    @Test func testBodyPoseDetectsHunchedNeckAndUnevenShoulders() {
+        let baseFrame = PostureMetrics(
+            eyeCenterY: 0.68, ipd: 0.10, faceMidY: 0.60, faceHeight: 0.30,
+            rollDeg: 0, yawDeg: 0, confidence: 1, lumaMean: 120,
+            shoulderMidY: 0.32, shoulderWidth: 0.42, shoulderTiltDeg: 0, neckLength: 0.36
+        )
+        let base = CalibrationMath.baseline([baseFrame])!
+        #expect(base.shoulderMidY == 0.32)
+        #expect(base.neckLength == 0.36)
+
+        // Hunched neck: eye-to-shoulder distance collapses by 30% while face stayed roughly same
+        let hunched = PostureMetrics(
+            eyeCenterY: 0.66, ipd: 0.10, faceMidY: 0.58, faceHeight: 0.30,
+            rollDeg: 0, yawDeg: 0, confidence: 1, lumaMean: 120,
+            shoulderMidY: 0.41, shoulderWidth: 0.42, shoulderTiltDeg: 1, neckLength: 0.25
+        )
+        let gHunched = CalibrationMath.evaluate(hunched, baseline: base, recentIPD: [], sensitivity: .balanced)
+        #expect(gHunched.bodyPoseActive)
+        #expect(gHunched.reason == .hunchedNeck)
+        #expect(gHunched.deviation > 1)
+
+        // Uneven shoulders: 12 deg shoulder tilt triggers unevenShoulders
+        let uneven = PostureMetrics(
+            eyeCenterY: 0.68, ipd: 0.10, faceMidY: 0.60, faceHeight: 0.30,
+            rollDeg: 2, yawDeg: 0, confidence: 1, lumaMean: 120,
+            shoulderMidY: 0.32, shoulderWidth: 0.42, shoulderTiltDeg: 12, neckLength: 0.36
+        )
+        let gUneven = CalibrationMath.evaluate(uneven, baseline: base, recentIPD: [], sensitivity: .balanced)
+        #expect(gUneven.bodyPoseActive)
+        #expect(gUneven.reason == .unevenShoulders)
+        #expect(gUneven.deviation > 1)
+
+        // Shoulders out of frame: gracefully falls back to face-only detection without error
+        let faceOnly = PostureMetrics(
+            eyeCenterY: 0.68, ipd: 0.10, faceMidY: 0.60, faceHeight: 0.30,
+            rollDeg: 0, yawDeg: 0, confidence: 1, lumaMean: 120
+        )
+        let gFallback = CalibrationMath.evaluate(faceOnly, baseline: base, recentIPD: [], sensitivity: .balanced)
+        #expect(!gFallback.bodyPoseActive)
+        #expect(gFallback.deviation < 1)
+    }
     @Test func testReflectionUsesFaceRectangleAndDisablesForward() {
         var machine = PostureStateMachine()
         for (index, ipd) in [0.10, 0.13, 0.10, 0.13, 0.14].enumerated() {

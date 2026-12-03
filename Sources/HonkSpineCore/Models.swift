@@ -4,9 +4,12 @@ public struct PostureMetrics {
     public let eyeCenterY: Double?, ipd: Double?
     public let faceMidY: Double, faceHeight: Double, rollDeg: Double, yawDeg: Double
     public let confidence: Double, lumaMean: Double
+    public let shoulderMidY: Double?, shoulderWidth: Double?, shoulderTiltDeg: Double?, neckLength: Double?
 
     public init(eyeCenterY: Double?, ipd: Double?, faceMidY: Double, faceHeight: Double,
-                rollDeg: Double, yawDeg: Double, confidence: Double = 1, lumaMean: Double = 128) {
+                rollDeg: Double, yawDeg: Double, confidence: Double = 1, lumaMean: Double = 128,
+                shoulderMidY: Double? = nil, shoulderWidth: Double? = nil,
+                shoulderTiltDeg: Double? = nil, neckLength: Double? = nil) {
         self.eyeCenterY = eyeCenterY
         self.ipd = ipd
         self.faceMidY = faceMidY
@@ -15,27 +18,56 @@ public struct PostureMetrics {
         self.yawDeg = yawDeg
         self.confidence = confidence
         self.lumaMean = lumaMean
+        self.shoulderMidY = shoulderMidY
+        self.shoulderWidth = shoulderWidth
+        self.shoulderTiltDeg = shoulderTiltDeg
+        self.neckLength = neckLength
     }
 
     public var reliableFace: Bool { confidence >= 0.5 && faceHeight > 0 }
     public var calibratable: Bool { reliableFace && (ipd ?? 0) > 0 && eyeCenterY != nil }
+    public var hasBodyPose: Bool { shoulderMidY != nil && (shoulderWidth ?? 0) > 0.05 }
 }
 
 public struct CalibrationBaseline: Codable, Equatable {
     public let eyeCenterY, ipd, faceMidY, faceHeight, rollDeg, yawDeg: Double
+    public let shoulderMidY: Double?, shoulderWidth: Double?, shoulderTiltDeg: Double?, neckLength: Double?
+
+    public init(eyeCenterY: Double, ipd: Double, faceMidY: Double, faceHeight: Double,
+                rollDeg: Double, yawDeg: Double,
+                shoulderMidY: Double? = nil, shoulderWidth: Double? = nil,
+                shoulderTiltDeg: Double? = nil, neckLength: Double? = nil) {
+        self.eyeCenterY = eyeCenterY
+        self.ipd = ipd
+        self.faceMidY = faceMidY
+        self.faceHeight = faceHeight
+        self.rollDeg = rollDeg
+        self.yawDeg = yawDeg
+        self.shoulderMidY = shoulderMidY
+        self.shoulderWidth = shoulderWidth
+        self.shoulderTiltDeg = shoulderTiltDeg
+        self.neckLength = neckLength
+    }
 }
 
 public enum Sensitivity: String, CaseIterable, Codable {
     case relaxed, balanced, strict
-    public var limits: (slouch: Double, zoom: Double, roll: Double) {
+    public var limits: (slouch: Double, zoom: Double, roll: Double, neckCollapse: Double, shoulderTilt: Double) {
         switch self {
-        case .relaxed: return (0.85, 1.24, 20)
-        case .balanced: return (0.70, 1.18, 16)
-        case .strict: return (0.55, 1.13, 12)
+        case .relaxed: return (0.85, 1.24, 20, 0.28, 12)
+        case .balanced: return (0.70, 1.18, 16, 0.22, 9)
+        case .strict: return (0.55, 1.13, 12, 0.16, 6.5)
         }
     }
     public var label: String {
         switch self { case .relaxed: return "宽松"; case .balanced: return "均衡"; case .strict: return "严格" }
+    }
+}
+
+public enum AlertIntensity: String, CaseIterable, Codable {
+    case fullscreen, corner
+    public var label: String {
+        switch self { case .fullscreen: return "全屏震动"; case .corner: return "角落弹窗" }
     }
 }
 
@@ -61,7 +93,13 @@ public enum PostureState: String {
     public var sleeping: Bool { sampleRate == 0.2 || self == .idleGrace }
 }
 
-public enum CritiqueReason: String { case slouch = "塌腰驼背", forward = "乌龟颈前伸", tilt = "歪头斜靠" }
+public enum CritiqueReason: String {
+    case slouch = "塌腰驼背"
+    case forward = "乌龟颈前伸"
+    case tilt = "歪头斜靠"
+    case hunchedNeck = "缩脖驼背"
+    case unevenShoulders = "高低肩歪坐"
+}
 public enum PostureEvent: Equatable { case critique(CritiqueReason), recovered }
 public struct PostureUpdate {
     public let state: PostureState

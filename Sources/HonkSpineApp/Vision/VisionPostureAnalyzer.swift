@@ -7,6 +7,9 @@ struct VisionOverlay {
     let leftEye: CGPoint?
     let rightEye: CGPoint?
     let eyeCenterY: Double?
+    let leftShoulder: CGPoint?
+    let rightShoulder: CGPoint?
+    let neck: CGPoint?
 }
 
 struct VisionPostureAnalyzer {
@@ -15,12 +18,27 @@ struct VisionPostureAnalyzer {
         let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up)
         let faces = VNDetectFaceRectanglesRequest()
         if VNDetectFaceRectanglesRequest.supportedRevisions.contains(3) { faces.revision = 3 }
-        try handler.perform([faces])
+        let bodyPose = VNDetectHumanBodyPoseRequest()
+        try handler.perform([faces, bodyPose])
+
+        // Extract upper-body skeleton (shoulders + neck) whenever visible with sufficient confidence
+        var leftShoulderPt: CGPoint?, rightShoulderPt: CGPoint?, neckPt: CGPoint?
+        if let body = bodyPose.results?.first, let points = try? body.recognizedPoints(.all) {
+            func joint(_ name: VNHumanBodyPoseObservation.JointName) -> CGPoint? {
+                guard let p = points[name], p.confidence > 0.30 else { return nil }
+                return CGPoint(x: p.location.x, y: p.location.y)
+            }
+            leftShoulderPt = joint(.leftShoulder)
+            rightShoulderPt = joint(.rightShoulder)
+            neckPt = joint(.neck)
+        }
+
         guard let face = faces.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }) else {
             return (
                 PostureMetrics(eyeCenterY: nil, ipd: nil, faceMidY: 0, faceHeight: 0, rollDeg: 0,
                                yawDeg: 0, confidence: 0, lumaMean: luma),
-                VisionOverlay(faceBox: nil, leftEye: nil, rightEye: nil, eyeCenterY: nil)
+                VisionOverlay(faceBox: nil, leftEye: nil, rightEye: nil, eyeCenterY: nil,
+                              leftShoulder: leftShoulderPt, rightShoulder: rightShoulderPt, neck: neckPt)
             )
         }
         let box = face.boundingBox
@@ -43,11 +61,35 @@ struct VisionPostureAnalyzer {
             ipd = hypot((leftRaw.x - rightRaw.x) * aspect, leftRaw.y - rightRaw.y)
             eyeY = (leftRaw.y + rightRaw.y) / 2
         }
-        let metrics = PostureMetrics(eyeCenterY: eyeY, ipd: ipd, faceMidY: box.midY, faceHeight: box.height,
-                                     rollDeg: (face.roll?.doubleValue ?? 0) * 180 / .pi,
-                                     yawDeg: (face.yaw?.doubleValue ?? 0) * 180 / .pi,
-                                     confidence: Double(face.confidence), lumaMean: luma)
-        let overlay = VisionOverlay(faceBox: box, leftEye: leftRaw, rightEye: rightRaw, eyeCenterY: eyeY)
+
+        var shoulderMidY: Double?, shoulderWidth: Double?, shoulderTiltDeg: Double?, neckLength: Double?
+        if let ls = leftShoulderPt, let rs = rightShoulderPt {
+            let dx = (ls.x - rs.x) * aspect
+            let dy = ls.y - rs.y
+            let width = hypot(dx, dy)
+            if width > 0.05 {
+                let midY = (ls.y + rs.y) / 2
+                shoulderMidY = midY
+                shoulderWidth = width
+                shoulderTiltDeg = atan2(dy, abs(dx) > 0.001 ? abs(dx) : 0.001) * 180 / .pi
+                let headAnchorY = eyeY ?? box.midY
+                let dist = headAnchorY - midY
+                if dist > 0.02 { neckLength = dist }
+            }
+        }
+
+        let metrics = PostureMetrics(
+            eyeCenterY: eyeY, ipd: ipd, faceMidY: box.midY, faceHeight: box.height,
+            rollDeg: (face.roll?.doubleValue ?? 0) * 180 / .pi,
+            yawDeg: (face.yaw?.doubleValue ?? 0) * 180 / .pi,
+            confidence: Double(face.confidence), lumaMean: luma,
+            shoulderMidY: shoulderMidY, shoulderWidth: shoulderWidth,
+            shoulderTiltDeg: shoulderTiltDeg, neckLength: neckLength
+        )
+        let overlay = VisionOverlay(
+            faceBox: box, leftEye: leftRaw, rightEye: rightRaw, eyeCenterY: eyeY,
+            leftShoulder: leftShoulderPt, rightShoulder: rightShoulderPt, neck: neckPt
+        )
         return (metrics, overlay)
     }
 

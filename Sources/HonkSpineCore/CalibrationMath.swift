@@ -3,6 +3,9 @@ import Foundation
 public struct Geometry {
     public let slouch, zoom, roll, yaw, ipdStd: Double
     public let ipdUnstable: Bool
+    public let bodyPoseActive: Bool
+    public let neckCollapse: Double
+    public let shoulderTilt: Double
     public let deviation: Double
     public let reason: CritiqueReason
 }
@@ -15,9 +18,22 @@ public enum CalibrationMath {
             let v = values.sorted()
             return (v[(v.count - 1) / 2] + v[v.count / 2]) / 2
         }
-        return CalibrationBaseline(eyeCenterY: median(valid.compactMap(\.eyeCenterY)), ipd: median(valid.compactMap(\.ipd)),
-                                   faceMidY: median(valid.map(\.faceMidY)), faceHeight: median(valid.map(\.faceHeight)),
-                                   rollDeg: median(valid.map(\.rollDeg)), yawDeg: median(valid.map(\.yawDeg)))
+        func optionalMedian(_ values: [Double]) -> Double? {
+            values.isEmpty ? nil : median(values)
+        }
+        let bodySamples = valid.filter(\.hasBodyPose)
+        return CalibrationBaseline(
+            eyeCenterY: median(valid.compactMap(\.eyeCenterY)),
+            ipd: median(valid.compactMap(\.ipd)),
+            faceMidY: median(valid.map(\.faceMidY)),
+            faceHeight: median(valid.map(\.faceHeight)),
+            rollDeg: median(valid.map(\.rollDeg)),
+            yawDeg: median(valid.map(\.yawDeg)),
+            shoulderMidY: optionalMedian(bodySamples.compactMap(\.shoulderMidY)),
+            shoulderWidth: optionalMedian(bodySamples.compactMap(\.shoulderWidth)),
+            shoulderTiltDeg: optionalMedian(bodySamples.compactMap(\.shoulderTiltDeg)),
+            neckLength: optionalMedian(bodySamples.compactMap(\.neckLength))
+        )
     }
 
     public static func evaluate(_ current: PostureMetrics, baseline b: CalibrationBaseline,
@@ -40,7 +56,27 @@ public enum CalibrationMath {
         let forward = (zoom - 1) / (thresholds.zoom - 1)
         if !rectOnly && forward > deviation { deviation = forward; reason = .forward }
         if roll / thresholds.roll > deviation { deviation = roll / thresholds.roll; reason = .tilt }
+
+        // Body pose fusion (activated automatically when both shoulders are visible)
+        var bodyPoseActive = false
+        var neckCollapse = 0.0
+        var shoulderTilt = 0.0
+        if current.hasBodyPose {
+            bodyPoseActive = true
+            if let curNeck = current.neckLength, let baseNeck = b.neckLength, baseNeck > 0.02 {
+                neckCollapse = max(0, 1.0 - curNeck / baseNeck)
+                let neckRatio = neckCollapse / thresholds.neckCollapse
+                if neckRatio > deviation { deviation = neckRatio; reason = .hunchedNeck }
+            }
+            if let curTilt = current.shoulderTiltDeg {
+                let baseTilt = b.shoulderTiltDeg ?? 0
+                shoulderTilt = abs(curTilt - baseTilt)
+                let tiltRatio = shoulderTilt / thresholds.shoulderTilt
+                if tiltRatio > deviation { deviation = tiltRatio; reason = .unevenShoulders }
+            }
+        }
         return Geometry(slouch: slouch, zoom: zoom, roll: roll, yaw: yaw, ipdStd: spread, ipdUnstable: unstable,
+                        bodyPoseActive: bodyPoseActive, neckCollapse: neckCollapse, shoulderTilt: shoulderTilt,
                         deviation: deviation, reason: reason)
     }
 }

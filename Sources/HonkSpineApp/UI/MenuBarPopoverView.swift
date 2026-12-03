@@ -99,6 +99,17 @@ private struct PostureHUDOverlay: View {
                          at: CGPoint(x: 34, y: max(12, baseY - 9)))
                 ctx.draw(Text("塌腰警戒线").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color(red: 1.0, green: 0.45, blue: 0.45)),
                          at: CGPoint(x: 39, y: min(h - 10, redY + 9)))
+
+                if let baseShoulderY = b.shoulderMidY {
+                    let sy = CGFloat(1.0 - baseShoulderY) * h
+                    var sLine = Path()
+                    sLine.move(to: CGPoint(x: 8, y: sy))
+                    sLine.addLine(to: CGPoint(x: w - 8, y: sy))
+                    ctx.stroke(sLine, with: .color(Color(red: 0.30, green: 0.84, blue: 1.0).opacity(0.65)),
+                               style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                    ctx.draw(Text("标准肩线").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Color(red: 0.40, green: 0.88, blue: 1.0)),
+                             at: CGPoint(x: w - 34, y: max(12, sy - 9)))
+                }
             } else {
                 // Uncalibrated center target guide
                 let guide = CGRect(x: w * 0.28, y: h * 0.16, width: w * 0.44, height: h * 0.58)
@@ -156,6 +167,44 @@ private struct PostureHUDOverlay: View {
                         tick.addLine(to: CGPoint(x: rect.maxX + 10, y: y))
                         ctx.stroke(tick, with: .color(accentColor), lineWidth: 2.2)
                     }
+                }
+            }
+
+            // 2.5 Upper-body skeleton (shoulders + neck + spine axis)
+            if let lsRaw = overlay?.leftShoulder, let rsRaw = overlay?.rightShoulder {
+                let ls = CGPoint(x: (1.0 - lsRaw.x) * w, y: (1.0 - lsRaw.y) * h)
+                let rs = CGPoint(x: (1.0 - rsRaw.x) * w, y: (1.0 - rsRaw.y) * h)
+                let midShoulder = CGPoint(x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2)
+                let neckPt: CGPoint = overlay?.neck.map { CGPoint(x: (1.0 - $0.x) * w, y: (1.0 - $0.y) * h) } ?? midShoulder
+                let skeletonColor = (geometry?.reason == .hunchedNeck || geometry?.reason == .unevenShoulders) && (geometry?.deviation ?? 0) >= 1.0
+                    ? Color(red: 1.0, green: 0.32, blue: 0.34)
+                    : Color(red: 0.32, green: 0.88, blue: 1.0)
+
+                // Shoulder bar
+                var shoulderPath = Path()
+                shoulderPath.move(to: ls)
+                shoulderPath.addLine(to: neckPt)
+                shoulderPath.addLine(to: rs)
+                ctx.stroke(shoulderPath, with: .color(skeletonColor.opacity(0.92)),
+                           style: StrokeStyle(lineWidth: 3.0, lineCap: .round, lineJoin: .round))
+
+                // Spine axis from neck up to eye midpoint
+                if let le = overlay?.leftEye, let re = overlay?.rightEye {
+                    let eyeMid = CGPoint(x: (1.0 - (le.x + re.x) / 2) * w, y: (1.0 - (le.y + re.y) / 2) * h)
+                    var spine = Path()
+                    spine.move(to: neckPt)
+                    spine.addLine(to: eyeMid)
+                    ctx.stroke(spine, with: .color(skeletonColor.opacity(0.85)),
+                               style: StrokeStyle(lineWidth: 2.2, lineCap: .round, dash: [5, 3]))
+                }
+
+                // Glowing joints
+                for pt in [ls, neckPt, rs] {
+                    let ring = CGRect(x: pt.x - 6.5, y: pt.y - 6.5, width: 13, height: 13)
+                    let core = CGRect(x: pt.x - 3.5, y: pt.y - 3.5, width: 7, height: 7)
+                    ctx.fill(Path(ellipseIn: ring), with: .color(skeletonColor.opacity(0.28)))
+                    ctx.fill(Path(ellipseIn: core), with: .color(.white))
+                    ctx.stroke(Path(ellipseIn: ring), with: .color(skeletonColor), lineWidth: 1.6)
                 }
             }
 
@@ -263,6 +312,10 @@ struct MenuBarPopoverView: View {
         let slouchRatio = max(0, (g?.slouch ?? 0) / limits.slouch)
         let zoomRatio = max(0, ((g?.zoom ?? 1) - 1) / (limits.zoom - 1))
         let rollRatio = max(0, (g?.roll ?? 0) / limits.roll)
+        let neckRatio = max(0, (g?.neckCollapse ?? 0) / limits.neckCollapse)
+        let shoulderTiltRatio = max(0, (g?.shoulderTilt ?? 0) / limits.shoulderTilt)
+        let bodyRatio = max(neckRatio, shoulderTiltRatio)
+        let bodyActive = g?.bodyPoseActive == true
 
         HStack(alignment: .top, spacing: 16) {
             // MARK: - Left Stage: Live Camera Viewfinder + Tactical HUD + Live Meters
@@ -362,8 +415,8 @@ struct MenuBarPopoverView: View {
                         .stroke(statusColor.opacity(model.cameraRunning ? 0.65 : 0.2), lineWidth: 1.8)
                 )
 
-                // Live 3-axis posture meters
-                VStack(spacing: 9) {
+                // Live 4-axis posture meters (Face + Upper-body Skeleton)
+                VStack(spacing: 8) {
                     MeterBar(
                         title: "脊柱高度（防塌腰）",
                         subtitle: g.map { String(format: "%.2f / %.2f", max(0, $0.slouch), limits.slouch) } ?? "待锁定",
@@ -382,20 +435,29 @@ struct MenuBarPopoverView: View {
                         ratio: g == nil ? 0 : rollRatio,
                         disabled: false
                     )
+                    MeterBar(
+                        title: "肩颈骨架（缩脖 / 高低肩）",
+                        subtitle: bodyActive
+                            ? String(format: "缩脖 %.0f%% · 肩斜 %.1f°", (g?.neckCollapse ?? 0) * 100, g?.shoulderTilt ?? 0)
+                            : "肩膀未入画 · 仅面部",
+                        ratio: bodyActive ? bodyRatio : 0,
+                        disabled: !bodyActive
+                    )
                 }
-                .padding(12)
+                .padding(11)
                 .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
 
                 // Sensor strip + expandable raw telemetry
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 9) {
                         statusPill("人脸", ok: model.overlay?.faceBox != nil)
+                        statusPill("骨架", ok: model.overlay?.leftShoulder != nil && model.overlay?.rightShoulder != nil)
                         statusPill("光线 \(Int(model.luma))", ok: model.luma >= 25)
                         statusPill("耳机", ok: model.headphonesReady)
                         statusPill("空闲 \(Int(model.idle))s", ok: model.idle < 30)
                         Spacer()
-                        Button(model.debugExpanded ? "收起数值" : "原始数据") {
+                        Button(model.debugExpanded ? "收起" : "原始值") {
                             model.debugExpanded.toggle()
                         }
                         .buttonStyle(.plain)
@@ -403,7 +465,7 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(Color(red: 0.45, green: 0.80, blue: 1.0))
                     }
                     if model.debugExpanded {
-                        Text("slouch \(fmt(g?.slouch))  zoom \(fmt(g?.zoom))  roll \(fmt(g?.roll))°  yaw \(fmt(g?.yaw))°  ipdStd \(fmt(g?.ipdStd))\(g?.ipdUnstable == true ? " [反光降级]" : "")")
+                        Text("slouch \(fmt(g?.slouch))  zoom \(fmt(g?.zoom))  roll \(fmt(g?.roll))°  neck \(fmt(g?.neckCollapse))  shTilt \(fmt(g?.shoulderTilt))°")
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.65))
                     }
@@ -539,7 +601,14 @@ struct MenuBarPopoverView: View {
                 }
 
                 // Compact Settings Card
-                VStack(alignment: .leading, spacing: 9) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("暴击烈度").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                        Spacer()
+                        Picker("", selection: $model.alertIntensity) {
+                            ForEach(AlertIntensity.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                    }
                     HStack {
                         Text("灵敏度").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                         Spacer()
@@ -587,7 +656,7 @@ struct MenuBarPopoverView: View {
             .frame(maxWidth: .infinity)
         }
         .padding(18)
-        .frame(width: 790, height: 556)
+        .frame(width: 790, height: 604)
         .background(Color(red: 0.06, green: 0.08, blue: 0.11))
         .preferredColorScheme(.dark)
     }

@@ -24,6 +24,7 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var closed = false
     @Published var sensitivity: Sensitivity { didSet { defaults.set(sensitivity.rawValue, forKey: "sensitivity"); machine.reset() } }
     @Published var audioPolicy: AudioPolicy { didSet { defaults.set(audioPolicy.rawValue, forKey: "audio"); if !audible { audio.stop() } } }
+    @Published var alertIntensity: AlertIntensity { didSet { defaults.set(alertIntensity.rawValue, forKey: "alertIntensity") } }
     @Published var batterySleep: Bool { didSet { defaults.set(batterySleep, forKey: "battery"); reconcile() } }
     @Published var debugExpanded = false
     var previewSession: AVCaptureSession { camera.previewSession }
@@ -50,6 +51,7 @@ final class AppCoordinator: ObservableObject {
         audio = SoundFeedbackPlayer(root: root)
         sensitivity = Sensitivity(rawValue: defaults.string(forKey: "sensitivity") ?? "") ?? .balanced
         audioPolicy = AudioPolicy(rawValue: defaults.string(forKey: "audio") ?? "") ?? .headphonesOnly
+        alertIntensity = AlertIntensity(rawValue: defaults.string(forKey: "alertIntensity") ?? "") ?? .fullscreen
         batterySleep = defaults.object(forKey: "battery") as? Bool ?? true
         closed = defaults.bool(forKey: "closed")
         truceUntil = defaults.object(forKey: "truceUntil") as? Date
@@ -212,7 +214,7 @@ final class AppCoordinator: ObservableObject {
         toastID += 1
         reason = cause; simulated = demo; shakenAt = Date()
         subtitle = audio.feedback("crit", audible: audible)
-        panels?.showToast()
+        panels?.showCritique(intensity: alertIntensity)
         if demo {
             let id = toastID
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
@@ -220,7 +222,7 @@ final class AppCoordinator: ObservableObject {
             }
         }
     }
-    func dismissToast() { toastID += 1; simulated = false; panels?.hideToast() }
+    func dismissToast() { toastID += 1; simulated = false; panels?.hideCritique() }
     func correct() { dismissToast(); calibrate() }
     private func save() {
         lastSave = Date()
