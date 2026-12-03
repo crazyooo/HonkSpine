@@ -1,7 +1,10 @@
 # 🦢 HonkSpine · 大鹅督察
 
-> 一款纯原生、100% 本地离线的 **macOS 摄像头坐姿桌宠小游戏**。  
+> 一款纯原生、100% 本地视觉检测的 **macOS 摄像头坐姿桌宠小游戏**。  
 > 桌面角落蹲着一只用两只活眼睛死死盯你鼠标的大鹅督察——你腰板挺直它给你攒 XP 戴皇冠，你一驼背它直接全屏红光震屏 + 中文语音暴击！
+
+🌐 **全服实时脊柱天梯**：https://goose.crazymaxcode.com  
+📦 **macOS 成品下载（免编译）**：[GitHub Releases (Latest)](https://github.com/crazyooo/HonkSpine/releases/latest)
 
 ---
 
@@ -33,12 +36,22 @@
 
 ---
 
-## 快速构建与运行
+## 快速安装与构建
 
+### 方式 A：直接下载成品（推荐，Apple Silicon macOS 14+）
+1. 前往 [Releases](https://github.com/crazyooo/HonkSpine/releases/latest) 下载 `HonkSpine-v0.2.0-macOS-arm64.zip` 并解压，将 `HonkSpine.app` 拖进 `/Applications`；
+2. 首次打开若 macOS 提示“无法验证开发者”（个人开源软件未走付费公证），在终端执行一行放行即可双击启动：
+
+```bash
+xattr -cr /Applications/HonkSpine.app
+open /Applications/HonkSpine.app
+```
+
+### 方式 B：本机从源码构建
 环境要求：**macOS 14+**、**Swift 6 Command Line Tools**（无需完整 Xcode）、构建期 **Python 3**（离线生成大鹅贴图、WAV 音效与系统 `Tingting` 中文语音包）。
 
 ```bash
-# 运行全部核心单元测试
+# 运行全部核心单元测试（21 项）
 ./scripts/build-app.sh --test
 
 # 构建 Release 版本、生成资源与图标、组装并 ad-hoc 签名 .app
@@ -49,7 +62,15 @@ codesign --verify --strict dist/HonkSpine.app
 open dist/HonkSpine.app
 ```
 
-> 建议把 `dist/HonkSpine.app` 拖进 `/Applications` 后在指挥台勾选「开机自启」。
+> 建议把 `HonkSpine.app` 放进 `/Applications` 后，在指挥台勾选「开机自启」。
+
+---
+
+## 联机冲榜（开箱即连）
+
+- 客户端默认已预填公开实时榜地址 **`https://goose.crazymaxcode.com`**；
+- 在指挥台右下角切到 **「联机」** → 填一个你的昵称 → 打开 **「开启联机」**，即可直接参与全服日榜 / 周榜，或创建 6 位口令好友房（如 `GOOSE-8848`）与网上的朋友 PK、隔空点「📣」提醒好友挺直；
+- 摄像头画面 100% 留在本机内存，联网仅上报纯数值 XP 与姿态状态枚举。
 
 ---
 
@@ -105,6 +126,15 @@ HonkSpine/
 ├── server/                   # VPS 自托管联机后端（Python 3 + SQLite + 公开实时网页榜 + Docker）
 └── scripts/                  # 离线贴图/音效/语音/ICNS 生成与 Release 打包脚本
 ```
+
+## 更新日志（Changelog）
+
+### v0.2.0
+- 🌐 **全服 & 好友联机排行榜上线**（默认接入 `https://goose.crazymaxcode.com`）：支持全服日/周榜、6 位邀请码好友房、「📣 隔空嘎 TA 一下」远程提醒、以及自带的公开实时网页榜 + VPS 自托管 Docker 方案。
+- 🦢 **活眼追视桌宠大鹅**：30fps 实时跟随全屏鼠标转动眼球 + 自然眨眼，支持轻撸冒爱心、双击炸毛、右键快捷菜单，连击 5m/15m/30m 解锁墨镜/皇冠/圣光环。
+- 🧘 **游戏化互动闭环**：预警炸弹倒计时 & 极限招架（`PERFECT PARRY`）、15 秒颈椎操 QTE（+100 XP & 45 分钟久坐自动邀约）、全屏震动暴击 + 挺直充能解除条 + 花 10 XP 贿赂大鹅、单机 NPC 天梯与一键复制今日战报。
+- 🖥️ **多屏双步标定 & 多场景存档**：支持 3 步新手向导、正对镜头 + 外接大屏双步标定、多工位场景一键切换、抗侧头透视压缩的脸高缩放算法与 Apple Vision 上半身骨架追踪。
+- 🛡️ **系统护栏加固**：放宽休眠门槛（默认拔电不休眠、键鼠 10 分钟空闲、离座 15 秒）；非默认 USB 麦开会释放摄像头灭灯、耳机白名单防外放社死、原生开机自启与专属 `AppIcon.icns`。
 
 ## License
 
