@@ -1,0 +1,193 @@
+import Foundation
+import Testing
+@testable import HonkSpineCore
+
+struct HonkSpineCoreTests {
+    private func frame(eye: Double = 0.65, ipd: Double = 0.10, mid: Double = 0.55, roll: Double = 0,
+                       yaw: Double = 0, confidence: Double = 1, light: Double = 100) -> PostureMetrics {
+        PostureMetrics(eyeCenterY: eye, ipd: ipd, faceMidY: mid, faceHeight: 0.35,
+                       rollDeg: roll, yawDeg: yaw, confidence: confidence, lumaMean: light)
+    }
+    private var baseline: CalibrationBaseline { CalibrationMath.baseline([frame()])! }
+
+    @Test func testMedianAndSingleFrameCalibration() {
+        #expect(CalibrationMath.baseline([frame(confidence: 0.1)]) == nil)
+        #expect(baseline.eyeCenterY == 0.65)
+        let b = CalibrationMath.baseline([frame(eye: 0.1, ipd: 0.4), frame(), frame(eye: 0.7, ipd: 0.09), frame(confidence: 0)])
+        #expect(b == baseline)
+    }
+    @Test func testGeometryAndSensitivity() {
+        for (sample, reason) in [(frame(eye: 0.57), CritiqueReason.slouch), (frame(ipd: 0.12), .forward), (frame(roll: -18), .tilt)] {
+            let g = CalibrationMath.evaluate(sample, baseline: baseline, recentIPD: [], sensitivity: .balanced)
+            #expect(g.reason == reason)
+            #expect(g.deviation > 1)
+            #expect(CalibrationMath.evaluate(sample, baseline: baseline, recentIPD: [], sensitivity: .relaxed).deviation < 1)
+            #expect(CalibrationMath.evaluate(sample, baseline: baseline, recentIPD: [], sensitivity: .strict).deviation > 1)
+        }
+    }
+    @Test func testReflectionUsesFaceRectangleAndDisablesForward() {
+        var machine = PostureStateMachine()
+        for (index, ipd) in [0.10, 0.13, 0.10, 0.13, 0.14].enumerated() {
+            _ = machine.step(at: Double(index), metrics: frame(ipd: ipd), baseline: baseline, idleSeconds: 0)
+        }
+        #expect(machine.geometry!.ipdUnstable)
+        #expect(machine.geometry!.deviation == 0)
+        let sunk = machine.step(at: 5, metrics: frame(ipd: 0.14, mid: 0.28), baseline: baseline, idleSeconds: 0)
+        #expect(sunk.state == .grace)
+        #expect(machine.geometry!.reason == .slouch)
+        #expect(abs(machine.geometry!.slouch - 0.27 / 0.35) < 0.00001)
+    }
+    @Test func testReflectionDropDoesNotFalseAway() {
+        var machine = PostureStateMachine()
+        for (index, ipd) in [0.10, 0.10, 0.10, 0.10].enumerated() {
+            let update = machine.step(at: Double(index) * 3, metrics: frame(ipd: ipd, roll: 20), baseline: baseline, idleSeconds: 0)
+            #expect(update.state == .grace)
+        }
+        // Frame 5 drops IPD to 0.05 due to reflection while faceHeight stays normal (0.35).
+        let dropped = machine.step(at: 12, metrics: frame(ipd: 0.05, roll: 20), baseline: baseline, idleSeconds: 0)
+        #expect(machine.geometry!.ipdUnstable)
+        #expect(dropped.state == .warning)
+    }
+    @Test func testTimelineAndBackoff() {
+        var machine = PostureStateMachine()
+        func step(_ t: Double) -> PostureUpdate {
+            machine.step(at: t, metrics: frame(roll: 20), baseline: baseline, idleSeconds: 0)
+        }
+        #expect(step(0).state == .grace)
+        #expect(step(9.99).event == nil)
+        let warning = step(10)
+        #expect(warning.state == .warning); #expect(warning.event == nil)
+        #expect(step(24.99).state == .warning)
+        #expect(step(25).event == .critique(.tilt))
+        #expect(step(84.99).event == nil)
+        #expect(step(85).event == .critique(.tilt))
+        #expect(step(264.99).event == nil)
+        #expect(step(265).event == .critique(.tilt))
+        #expect(step(444.99).event == nil)
+        #expect(step(445).event == .critique(.tilt))
+    }
+    @Test func testHysteresisRequiresTwoUninterruptedSeconds() {
+        var machine = PostureStateMachine()
+        func step(_ t: Double, _ roll: Double) -> PostureUpdate {
+            machine.step(at: t, metrics: frame(roll: roll), baseline: baseline, idleSeconds: 0)
+        }
+        _ = step(0, 17); _ = step(25, 17)
+        #expect(step(26, 11).state == .critical)
+        #expect(step(27, 12).event == nil)
+        #expect(step(28, 11).event == nil)
+        #expect(step(29.99, 11).event == nil)
+        let recovered = step(30, 11)
+        #expect(recovered.state == .good); #expect(recovered.event == .recovered)
+        #expect(step(31, 0).event == nil)
+    }
+    @Test func testIdleAndExemptions() {
+        var machine = PostureStateMachine()
+        func step(_ t: Double, _ f: PostureMetrics, _ idle: Double = 0) -> PostureUpdate {
+            machine.step(at: t, metrics: f, baseline: baseline, idleSeconds: idle)
+        }
+        #expect(step(0, frame(roll: 20)).state == .grace)
+        #expect(step(30, frame(roll: 20), 30).state == .idleGrace)
+        #expect(step(31, frame(), 119.9).state == .good)
+        #expect(step(32, frame(), 120).state == .idlePaused)
+        #expect(step(33, frame(roll: 20)).state == .grace)
+        #expect(step(34, frame(confidence: 0, light: 10)).state == .lowLight)
+        #expect(step(39, frame(confidence: 0)).state == .away)
+        #expect(step(40, frame(yaw: 30)).state == .lookingAway)
+        #expect(step(160, frame(yaw: 30)).state == .offAxisPaused)
+        #expect(step(161, frame(ipd: 0.05)).state == .searching)
+        #expect(step(166, frame(ipd: 0.05)).state == .away)
+    }
+
+    private var utc: Calendar {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(secondsFromGMT: 0)!; return cal
+    }
+    private func file() -> URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent(".build/test-data/").appendingPathComponent(UUID().uuidString).appendingPathComponent("stats.json")
+    }
+    @Test func testXPAndRecoveryCannotFarmPoints() throws {
+        let store = try GameStatsStore(file: file(), calendar: utc)
+        let start = Date(timeIntervalSince1970: 60 * 600)
+        func update(_ t: Int, _ value: PostureUpdate) { store.record(value, at: start.addingTimeInterval(Double(t))) }
+        for t in 0...60 { update(t, PostureUpdate(.good)) }
+        #expect(store.snapshot(at: start).totalXP == 10)
+        update(61, PostureUpdate(.critical, .critique(.tilt)))
+        #expect(store.snapshot(at: start).streak == 0)
+        for t in 62...80 { update(t, PostureUpdate(.good, .recovered)) }
+        #expect(store.snapshot(at: start).totalXP == 10)
+        for t in 81...95 { update(t, PostureUpdate(.idlePaused)) }
+        #expect(store.snapshot(at: start).totalXP == 10)
+        #expect(store.snapshot(at: start).critiques == 1)
+    }
+    @Test func testShortAndLongPauses() throws {
+        let store = try GameStatsStore(file: file(), calendar: utc)
+        let start = Date()
+        for t in 0...10 { store.record(PostureUpdate(.good), at: start.addingTimeInterval(Double(t))) }
+        store.record(PostureUpdate(.truce), at: start.addingTimeInterval(11))
+        store.record(PostureUpdate(.good), at: start.addingTimeInterval(1211))
+        #expect(store.snapshot(at: start).streak == 10)
+        store.record(PostureUpdate(.meetingPaused), at: start.addingTimeInterval(1212))
+        store.record(PostureUpdate(.good), at: start.addingTimeInterval(2413))
+        #expect(store.snapshot(at: start).streak == 0)
+    }
+    @Test func testMidnightAndFrozenTimeDoNotInflateDailyStreak() throws {
+        let store = try GameStatsStore(file: file(), calendar: utc)
+        let midnight = Date(timeIntervalSince1970: 86400)
+        for t in -10...4 { store.record(PostureUpdate(.good), at: midnight.addingTimeInterval(Double(t))) }
+        store.record(PostureUpdate(.away), at: midnight.addingTimeInterval(5))
+        for t in 100...102 { store.record(PostureUpdate(.good), at: midnight.addingTimeInterval(Double(t))) }
+        let today = store.snapshot(at: midnight.addingTimeInterval(102))
+        #expect(today.longestStreak == 6)
+        #expect(today.streak == 16)
+        #expect(today.todayXP == 1)
+        #expect(store.snapshot(at: midnight.addingTimeInterval(-1)).longestStreak == 10)
+    }
+    @Test func testYesterdaySlotsAndJSONRoundTrip() throws {
+        let url = file()
+        let store = try GameStatsStore(file: url, calendar: utc)
+        let yesterday = Date(timeIntervalSince1970: 9 * 3600)
+        for t in 0...60 { store.record(PostureUpdate(.good), at: yesterday.addingTimeInterval(Double(t))) }
+        #expect(store.snapshot(at: yesterday).deltaVsYesterdayAtSameTime == nil)
+        for t in 0...60 { store.record(PostureUpdate(.good), at: yesterday.addingTimeInterval(Double(7200 + t))) }
+        let today = yesterday.addingTimeInterval(86400)
+        for t in 0...30 { store.record(PostureUpdate(.good), at: today.addingTimeInterval(Double(t))) }
+        #expect(store.snapshot(at: today.addingTimeInterval(60)).deltaVsYesterdayAtSameTime == -5)
+        #expect(store.snapshot(at: today.addingTimeInterval(7260)).deltaVsYesterdayAtSameTime == -15)
+        try store.save()
+        let loaded = try GameStatsStore(file: url, calendar: utc)
+        #expect(loaded.snapshot(at: today).totalXP == 25)
+        #expect(loaded.snapshot(at: today).todayXP == 5)
+        #expect(loaded.snapshot(at: today.addingTimeInterval(60)).deltaVsYesterdayAtSameTime == -5)
+        let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        #expect(json["ruleVersion"] as? String == "v0.1")
+        #expect(UUID(uuidString: json["userUUID"] as? String ?? "") != nil)
+        let days = try #require(json["days"] as? [String: [String: Any]])
+        #expect((days["1970-01-01"]?["slots"] as? [Int])?.count == 144)
+        #expect(GameStatsStore.xpNeededForNextLevel(1) == 300)
+        #expect(GameStatsStore.xpNeededForNextLevel(2) == 764)
+    }
+    @Test func testYesterdayDeltaRespectsExactMinuteBoundary() throws {
+        let store = try GameStatsStore(file: file(), calendar: utc)
+        let y0908 = Date(timeIntervalSince1970: 9 * 3600 + 8 * 60)
+        for t in 0...6 { store.record(PostureUpdate(.good), at: y0908.addingTimeInterval(Double(t))) }
+        let t0901 = Date(timeIntervalSince1970: 86400 + 9 * 3600 + 60)
+        let t0908 = Date(timeIntervalSince1970: 86400 + 9 * 3600 + 8 * 60)
+        #expect(store.snapshot(at: t0901).deltaVsYesterdayAtSameTime == 0)
+        #expect(store.snapshot(at: t0908).deltaVsYesterdayAtSameTime == -1)
+    }
+    @Test func testConcurrentStoreInstancesDoNotOverwriteSavedXP() throws {
+        let url = file()
+        let seed = try GameStatsStore(file: url, calendar: utc)
+        try seed.save()
+        let active = try GameStatsStore(file: url, calendar: utc)
+        let idleInstance = try GameStatsStore(file: url, calendar: utc)
+        let start = Date(timeIntervalSince1970: 9 * 3600)
+        idleInstance.record(PostureUpdate(.truce), at: start)
+        for t in 0...12 { active.record(PostureUpdate(.good), at: start.addingTimeInterval(Double(t))) }
+        try active.save()
+        try idleInstance.save()
+        let reloaded = try GameStatsStore(file: url, calendar: utc)
+        #expect(reloaded.snapshot(at: start).totalXP == 2)
+        #expect(reloaded.snapshot(at: start).todayXP == 2)
+    }
+}
