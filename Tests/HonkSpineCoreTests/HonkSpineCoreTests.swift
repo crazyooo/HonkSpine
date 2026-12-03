@@ -92,6 +92,26 @@ struct HonkSpineCoreTests {
         #expect(machine.step(at: 1, metrics: slouchedSide, baseline: sideBase, idleSeconds: 0, layout: .sideDisplay).state == .grace)
         #expect(machine.geometry!.reason == .slouch)
     }
+    @Test func testDualBaselineSwitchesBetweenFrontAndWorkDisplay() {
+        let frontBase = CalibrationMath.baseline([frame(eye: 0.66, ipd: 0.10, mid: 0.58, yaw: 0)], layout: .facingCamera)!
+        let workBase = CalibrationMath.baseline([
+            PostureMetrics(eyeCenterY: nil, ipd: nil, faceMidY: 0.62, faceHeight: 0.28, rollDeg: 0, yawDeg: -34, confidence: 0.9, lumaMean: 110)
+        ], layout: .sideDisplay)!
+        var machine = PostureStateMachine()
+
+        // Looking at external work display (-34 deg) -> GOOD
+        let atWork = PostureMetrics(eyeCenterY: nil, ipd: nil, faceMidY: 0.62, faceHeight: 0.28, rollDeg: 0, yawDeg: -34, confidence: 0.9, lumaMean: 110)
+        #expect(machine.step(at: 0, metrics: atWork, baseline: workBase, secondaryBaseline: frontBase, idleSeconds: 0, layout: .sideDisplay).state == .good)
+
+        // Turning briefly to MacBook screen (0 deg, matching frontBase) -> still GOOD, not lookingAway
+        let atFront = frame(eye: 0.66, ipd: 0.10, mid: 0.58, yaw: 0)
+        #expect(machine.step(at: 2, metrics: atFront, baseline: workBase, secondaryBaseline: frontBase, idleSeconds: 0, layout: .sideDisplay).state == .good)
+
+        // Slouching while looking at MacBook screen -> detected against frontBase
+        let slouchedFront = frame(eye: 0.55, ipd: 0.10, mid: 0.47, yaw: 0)
+        #expect(machine.step(at: 4, metrics: slouchedFront, baseline: workBase, secondaryBaseline: frontBase, idleSeconds: 0, layout: .sideDisplay).state == .grace)
+        #expect(machine.geometry!.reason == .slouch)
+    }
     @Test func testReflectionUsesFaceRectangleAndDisablesForward() {
         var machine = PostureStateMachine()
         for (index, ipd) in [0.10, 0.13, 0.10, 0.13, 0.14].enumerated() {

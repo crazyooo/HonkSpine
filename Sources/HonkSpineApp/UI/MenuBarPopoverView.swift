@@ -504,7 +504,7 @@ struct MenuBarPopoverView: View {
             }
         }
         .padding(18)
-        .frame(width: 790, height: 616)
+        .frame(width: 810, height: 636)
         .background(Color(red: 0.06, green: 0.08, blue: 0.11))
         .preferredColorScheme(.dark)
     }
@@ -606,61 +606,78 @@ struct MenuBarPopoverView: View {
                     .buttonStyle(.plain)
                 }
             } else {
-                VStack(alignment: .leading, spacing: 11) {
-                    Text("3. 锁定你的标准坐姿")
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("3. 两步精准标定并保存场景")
                         .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                    Text("先正对镜头锁一次「人体比例尺」，再转向平时看的主显示屏锁一次「日常工作姿态」，两块屏都能精准护颈！")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
 
-                    VStack(alignment: .leading, spacing: 7) {
-                        if model.deskLayout == .sideDisplay {
-                            Label("外接大屏专属提示", systemImage: "display.2")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Color(red: 0.38, green: 0.85, blue: 1.0))
-                            Text("点下方「3 秒倒计时校准」后，请立刻把视线自然转回你平时看的外接主显示屏，腰背挺直保持不动——不要刻意扭头盯摄像头！")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.white.opacity(0.82))
-                        } else {
-                            Label("标准坐姿提示", systemImage: "target")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Color(red: 0.32, green: 0.92, blue: 0.62))
-                            Text("挺直坐好，双眼平视屏幕，确认左侧取景器能清楚框住你的脸（尽量让双肩也入画），然后点下方按钮锁定。")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.white.opacity(0.82))
-                        }
-                    }
-                    .padding(12)
-                    .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.10), lineWidth: 1))
-
+                    // Step A: Facing camera calibration
                     Button {
-                        model.startGuidedCalibration(delaySeconds: 3)
+                        model.calibrateFrontStep()
                     } label: {
-                        HStack {
-                            Image(systemName: model.countdownSeconds > 0 ? "timer" : "scope")
-                            Text(model.countdownSeconds > 0
-                                 ? "准备就位：\(model.countdownSeconds) 秒后开始采样…"
-                                 : (model.calibrating ? "正在锁定标准坐姿…" : "开始 3 秒倒计时校准"))
+                        HStack(spacing: 10) {
+                            Image(systemName: model.draftFrontBaseline != nil ? "checkmark.circle.fill" : "1.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(model.draftFrontBaseline != nil ? Color(red: 0.25, green: 0.92, blue: 0.56) : Color(red: 0.42, green: 0.84, blue: 1.0))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("正对摄像头定一下")
+                                    .font(.system(size: 12.5, weight: .bold)).foregroundStyle(.white)
+                                Text(model.calibrating && model.calibratingTarget == .front
+                                     ? "正在扫描正脸比例尺…"
+                                     : (model.draftFrontBaseline != nil ? "已锁定正脸基准（点此可重测）" : "先直视摄像头坐直 1.5 秒，测出真实眼距与肩宽"))
+                                    .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.65))
+                            }
                             Spacer()
                         }
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundStyle(.black.opacity(0.92))
-                        .padding(.horizontal, 14).padding(.vertical, 11)
-                        .background(
-                            LinearGradient(colors: [Color(red: 0.24, green: 0.90, blue: 0.56), Color(red: 0.16, green: 0.76, blue: 0.52)],
-                                           startPoint: .leading, endPoint: .trailing),
-                            in: RoundedRectangle(cornerRadius: 11)
-                        )
+                        .padding(10)
+                        .background(model.draftFrontBaseline != nil ? Color(red: 0.18, green: 0.84, blue: 0.52).opacity(0.13) : Color.white.opacity(0.055),
+                                    in: RoundedRectangle(cornerRadius: 11))
+                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(model.draftFrontBaseline != nil ? Color(red: 0.25, green: 0.92, blue: 0.56).opacity(0.6) : Color.white.opacity(0.12), lineWidth: 1.2))
                     }
                     .buttonStyle(.plain)
                     .disabled(model.calibrating || model.countdownSeconds > 0)
 
-                    if model.baselineSnapshot != nil {
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(red: 0.24, green: 0.90, blue: 0.56))
-                            Text("已锁定标准基准！左侧已亮出绿线与红线，可以随时开始。")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(Color(red: 0.45, green: 0.95, blue: 0.68))
+                    // Step B: Normal work display calibration (3s countdown)
+                    if model.deskLayout == .sideDisplay {
+                        Button {
+                            model.calibrateWorkStep(delaySeconds: 3)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: model.draftWorkBaseline != nil ? "checkmark.circle.fill" : "2.circle.fill")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(model.draftWorkBaseline != nil ? Color(red: 0.25, green: 0.92, blue: 0.56) : Color(red: 0.98, green: 0.76, blue: 0.26))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("正常看外接大屏定一下（3 秒倒计时）")
+                                        .font(.system(size: 12.5, weight: .bold)).foregroundStyle(.white)
+                                    Text(model.countdownSeconds > 0 && model.calibratingTarget == .work
+                                         ? "倒计时 \(model.countdownSeconds) 秒：请转回看你的外接主屏坐直！"
+                                         : (model.calibrating && model.calibratingTarget == .work
+                                            ? "保持看外接主屏，正在锁定工作基准…"
+                                            : (model.draftWorkBaseline != nil ? "已锁定外接大屏基准（点此可重测）" : "点完后有 3 秒自然转向主显示屏坐直，不要看镜头")))
+                                        .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.68))
+                                }
+                                Spacer()
+                            }
+                            .padding(10)
+                            .background(model.draftWorkBaseline != nil ? Color(red: 0.18, green: 0.84, blue: 0.52).opacity(0.13) : Color(red: 0.98, green: 0.74, blue: 0.22).opacity(0.10),
+                                        in: RoundedRectangle(cornerRadius: 11))
+                            .overlay(RoundedRectangle(cornerRadius: 11).stroke(model.draftWorkBaseline != nil ? Color(red: 0.25, green: 0.92, blue: 0.56).opacity(0.6) : Color(red: 0.98, green: 0.76, blue: 0.26).opacity(0.55), lineWidth: 1.2))
                         }
+                        .buttonStyle(.plain)
+                        .disabled(model.calibrating || model.countdownSeconds > 0)
                     }
+
+                    // Scene Name Input
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("保存为场景名称（换工位可一键切换）")
+                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.75))
+                        TextField("例如：办公室外接大屏 / 家里单屏", text: $model.draftSceneName)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12.5))
+                    }
+                    .padding(.top, 2)
+
                     if !model.notice.isEmpty {
                         Text(model.notice).font(.system(size: 11)).foregroundStyle(Color(red: 0.52, green: 0.88, blue: 1.0))
                     }
@@ -681,11 +698,18 @@ struct MenuBarPopoverView: View {
                 }
                 Spacer()
                 if model.onboardingStep < 3 {
-                    Button("下一步 →") { model.onboardingStep += 1 }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color(red: 0.20, green: 0.80, blue: 0.52))
+                    Button("下一步 →") {
+                        if model.onboardingStep == 1 {
+                            if model.draftSceneName.isEmpty || model.draftSceneName == "外接大屏工位" || model.draftSceneName == "MacBook 正对工位" {
+                                model.draftSceneName = model.deskLayout == .sideDisplay ? "外接大屏工位" : "MacBook 正对工位"
+                            }
+                        }
+                        model.onboardingStep += 1
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0.20, green: 0.80, blue: 0.52))
                 } else {
-                    Button("完成设置，大鹅上岗 🦢") { model.completeOnboarding() }
+                    Button("💾 保存场景并上岗 🦢") { model.saveDraftSceneAndComplete() }
                         .buttonStyle(.borderedProminent)
                         .tint(Color(red: 0.20, green: 0.82, blue: 0.54))
                 }
@@ -725,7 +749,66 @@ struct MenuBarPopoverView: View {
 
     @ViewBuilder
     private func mainGameConsole(s: GameSnapshot?, prog: (level: Int, current: Int, needed: Int)) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
+                // Saved Scenes Switcher Bar
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("已保存场景").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                        Spacer()
+                        Button {
+                            model.reopenOnboarding(newScene: true)
+                        } label: {
+                            Label("新建场景", systemImage: "plus.circle.fill")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(Color(red: 0.35, green: 0.92, blue: 0.64))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            if model.scenes.isEmpty {
+                                Text("暂无已存场景，点右侧「新建场景」保存工位")
+                                    .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.45))
+                            } else {
+                                ForEach(model.scenes) { scene in
+                                    let active = scene.id == model.activeSceneID
+                                    HStack(spacing: 5) {
+                                        Button {
+                                            model.selectScene(scene)
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: scene.layout == .sideDisplay ? "display.2" : "laptopcomputer")
+                                                    .font(.system(size: 10))
+                                                Text(scene.name)
+                                                    .font(.system(size: 11, weight: active ? .bold : .medium))
+                                            }
+                                            .foregroundStyle(active ? .black.opacity(0.9) : .white.opacity(0.85))
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        if model.scenes.count > 1 {
+                                            Button {
+                                                model.deleteScene(scene.id)
+                                            } label: {
+                                                Image(systemName: "xmark")
+                                                    .font(.system(size: 8.5, weight: .bold))
+                                                    .foregroundStyle(active ? .black.opacity(0.55) : .white.opacity(0.4))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                    .padding(.horizontal, 9).padding(.vertical, 5)
+                                    .background(active ? Color(red: 0.24, green: 0.90, blue: 0.56) : Color.white.opacity(0.08),
+                                                in: Capsule())
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
+                .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.white.opacity(0.08), lineWidth: 1))
+
                 // Hero Goose Card
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
@@ -903,7 +986,7 @@ struct MenuBarPopoverView: View {
 
                 HStack(spacing: 8) {
                     Button {
-                        model.reopenOnboarding()
+                        model.reopenOnboarding(newScene: false)
                     } label: {
                         Label("新手向导", systemImage: "sparkles")
                             .font(.system(size: 11, weight: .medium))

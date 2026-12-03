@@ -51,6 +51,33 @@ public enum DeskLayout: String, CaseIterable, Codable {
     }
 }
 
+public struct PostureScene: Codable, Identifiable, Equatable {
+    public var id: UUID
+    public var name: String
+    public var layout: DeskLayout
+    public var frontBaseline: CalibrationBaseline?
+    public var workBaseline: CalibrationBaseline?
+    public var createdAt: Date
+
+    public init(id: UUID = UUID(), name: String, layout: DeskLayout,
+                frontBaseline: CalibrationBaseline? = nil, workBaseline: CalibrationBaseline? = nil,
+                createdAt: Date = Date()) {
+        self.id = id
+        self.name = name
+        self.layout = layout
+        self.frontBaseline = frontBaseline
+        self.workBaseline = workBaseline
+        self.createdAt = createdAt
+    }
+
+    public var primaryBaseline: CalibrationBaseline? { workBaseline ?? frontBaseline }
+    public var secondaryBaseline: CalibrationBaseline? {
+        guard workBaseline != nil, frontBaseline != nil else { return nil }
+        return frontBaseline
+    }
+    public var isReady: Bool { primaryBaseline != nil }
+}
+
 public struct CalibrationBaseline: Codable, Equatable {
     public let eyeCenterY, ipd, faceMidY, faceHeight, rollDeg, yawDeg: Double
     public let shoulderMidY: Double?, shoulderWidth: Double?, shoulderTiltDeg: Double?, neckLength: Double?

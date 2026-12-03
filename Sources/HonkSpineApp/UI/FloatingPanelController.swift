@@ -22,11 +22,11 @@ private final class FullScreenAlertPanel: NSPanel {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
-        level = .screenSaver
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)))
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         ignoresMouseEvents = false
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
     }
     override func cancelOperation(_ sender: Any?) { onEscape?() }
 }
@@ -68,7 +68,7 @@ private final class FullScreenAlertHost: NSHostingView<FullScreenCritiqueView> {
 final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let pet = PetPanel(size: NSSize(width: 184, height: 146))
     private let toast = ToastPanel(size: NSSize(width: 286, height: 138))
-    private let fullScreenAlert = FullScreenAlertPanel()
+    private var fullScreenAlerts: [FullScreenAlertPanel] = []
     private let control: NSWindow
     private weak var model: AppCoordinator?
     private var placedControlOnce = false
@@ -77,7 +77,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
     init(model: AppCoordinator) {
         self.model = model
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 790, height: 616),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 810, height: 636),
                               styleMask: [.titled, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
         window.title = "大鹅督察 · 脊柱指挥台"
@@ -96,8 +96,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         petHost.onToggleControl = { [weak self] in self?.toggleControlPanel() }
         pet.contentView = petHost
         toast.contentView = ToastHost(rootView: CritiqueToastView(model: model))
-        fullScreenAlert.contentView = FullScreenAlertHost(rootView: FullScreenCritiqueView(model: model))
-        fullScreenAlert.onEscape = { [weak model] in model?.dismissToast() }
         let visible = NSScreen.main?.visibleFrame ?? .zero
         var position = NSPoint(x: visible.maxX - pet.frame.width - 24, y: visible.minY + 24)
         if let saved = UserDefaults.standard.string(forKey: "petOrigin") {
@@ -149,8 +147,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
     private func placeControlPanel() {
         let bounds = (pet.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let width: CGFloat = min(790, bounds.width - 40)
-        let height: CGFloat = min(616, bounds.height - 40)
+        let width: CGFloat = min(810, bounds.width - 40)
+        let height: CGFloat = min(636, bounds.height - 40)
         let x = bounds.midX - width / 2
         let y = bounds.midY - height / 2
         control.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
@@ -180,10 +178,16 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         triggerHapticBurst()
         switch intensity {
         case .fullscreen:
-            let targetScreen = activeMouseScreen() ?? control.screen ?? NSScreen.main ?? pet.screen ?? NSScreen.screens.first
-            let screenFrame = targetScreen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-            fullScreenAlert.setFrame(screenFrame, display: true)
-            fullScreenAlert.orderFrontRegardless()
+            guard let model else { return }
+            let screens = NSScreen.screens.isEmpty ? [NSScreen.main].compactMap { $0 } : NSScreen.screens
+            for screen in screens {
+                let panel = FullScreenAlertPanel()
+                panel.contentView = FullScreenAlertHost(rootView: FullScreenCritiqueView(model: model))
+                panel.onEscape = { [weak model] in model?.dismissToast() }
+                panel.setFrame(screen.frame, display: true)
+                panel.orderFrontRegardless()
+                fullScreenAlerts.append(panel)
+            }
         case .corner:
             placeToast()
             toast.orderFrontRegardless()
@@ -193,6 +197,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         hapticTimer?.invalidate()
         hapticTimer = nil
         toast.orderOut(nil)
-        fullScreenAlert.orderOut(nil)
+        for panel in fullScreenAlerts { panel.orderOut(nil) }
+        fullScreenAlerts.removeAll()
     }
 }

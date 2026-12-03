@@ -2,12 +2,15 @@ import AVFoundation
 import AppKit
 import HonkSpineCore
 
+enum CalibrationTarget { case front, work }
+
 final class AppCoordinator: ObservableObject {
     @Published private(set) var state: PostureState = .uncalibrated
     @Published private(set) var snapshot: GameSnapshot?
     @Published private(set) var geometry: Geometry?
     @Published private(set) var overlay: VisionOverlay?
     @Published private(set) var baselineSnapshot: CalibrationBaseline?
+    @Published private(set) var frontBaselineSnapshot: CalibrationBaseline?
     @Published private(set) var cameraRunning = false
     @Published private(set) var headphonesReady = false
     @Published private(set) var luma = 0.0
@@ -15,6 +18,7 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var notice = ""
     @Published private(set) var storageNotice = ""
     @Published private(set) var calibrating = false
+    @Published private(set) var calibratingTarget: CalibrationTarget = .work
     @Published private(set) var countdownSeconds = 0
     @Published private(set) var shakenAt = Date.distantPast
     @Published private(set) var recoveredAt = Date.distantPast
@@ -26,6 +30,11 @@ final class AppCoordinator: ObservableObject {
     @Published var onboardingCompleted: Bool { didSet { defaults.set(onboardingCompleted, forKey: "onboardingCompleted") } }
     @Published var onboardingStep = 1
     @Published var deskLayout: DeskLayout { didSet { defaults.set(deskLayout.rawValue, forKey: "deskLayout"); machine.reset() } }
+    @Published var scenes: [PostureScene] = []
+    @Published var activeSceneID: UUID?
+    @Published var draftSceneName = "外接大屏工位"
+    @Published private(set) var draftFrontBaseline: CalibrationBaseline?
+    @Published private(set) var draftWorkBaseline: CalibrationBaseline?
     @Published var sensitivity: Sensitivity { didSet { defaults.set(sensitivity.rawValue, forKey: "sensitivity"); machine.reset() } }
     @Published var audioPolicy: AudioPolicy { didSet { defaults.set(audioPolicy.rawValue, forKey: "audio"); if !audible { audio.stop() } } }
     @Published var alertIntensity: AlertIntensity { didSet { defaults.set(alertIntensity.rawValue, forKey: "alertIntensity") } }
@@ -34,10 +43,11 @@ final class AppCoordinator: ObservableObject {
     var previewSession: AVCaptureSession { camera.previewSession }
     var statusChanged: ((String) -> Void)?
     private let defaults = UserDefaults.standard
+    private let scenesFile: URL
     private let camera = CameraCaptureService(), guardService = SystemGuardService(), hotkeys = GlobalHotKeyManager()
     private let audio: SoundFeedbackPlayer
     private var stats: GameStatsStore?
-    private var machine = PostureStateMachine(), baseline: CalibrationBaseline?
+    private var machine = PostureStateMachine(), baseline: CalibrationBaseline?, secondaryBaseline: CalibrationBaseline?
     private var panels: FloatingPanelController?
     private var generation = 0, wanted: Bool?, batteryOverride = false, failed = false
     private var calibrationID = 0, samples: [PostureMetrics] = []
@@ -52,19 +62,23 @@ final class AppCoordinator: ObservableObject {
 
     init() {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("HonkSpine")
+        scenesFile = root.appendingPathComponent("scenes.json")
         audio = SoundFeedbackPlayer(root: root)
         onboardingCompleted = defaults.bool(forKey: "onboardingCompleted")
-        deskLayout = DeskLayout(rawValue: defaults.string(forKey: "deskLayout") ?? "") ?? .facingCamera
+        deskLayout = DeskLayout(rawValue: defaults.string(forKey: "deskLayout") ?? "") ?? .sideDisplay
         sensitivity = Sensitivity(rawValue: defaults.string(forKey: "sensitivity") ?? "") ?? .balanced
         audioPolicy = AudioPolicy(rawValue: defaults.string(forKey: "audio") ?? "") ?? .headphonesOnly
         alertIntensity = AlertIntensity(rawValue: defaults.string(forKey: "alertIntensity") ?? "") ?? .fullscreen
         batterySleep = defaults.object(forKey: "battery") as? Bool ?? true
         closed = defaults.bool(forKey: "closed")
         truceUntil = defaults.object(forKey: "truceUntil") as? Date
-        if let data = defaults.data(forKey: "baseline") {
+        loadScenes()
+        if scenes.isEmpty { onboardingCompleted = false }
+        if baseline == nil, let data = defaults.data(forKey: "baseline") {
             baseline = try? JSONDecoder().decode(CalibrationBaseline.self, from: data)
             baselineSnapshot = baseline
         }
+        draftSceneName = deskLayout == .sideDisplay ? "外接大屏工位" : "MacBook 正对工位"
         do {
             stats = try GameStatsStore(file: root.appendingPathComponent("stats.json"))
             snapshot = stats?.snapshot(at: Date())
@@ -149,11 +163,13 @@ final class AppCoordinator: ObservableObject {
     private func receive(_ frame: PostureMetrics) {
         lastSample = (frame, now); luma = frame.lumaMean
         if calibrating {
-            if frame.isCalibratable(for: deskLayout) { samples.append(frame) } else { samples.removeAll() }
+            let layoutForStep: DeskLayout = (calibratingTarget == .front) ? .facingCamera : deskLayout
+            if frame.isCalibratable(for: layoutForStep) { samples.append(frame) } else { samples.removeAll() }
             return
         }
-        let update = machine.step(at: now, metrics: frame, baseline: baseline, sensitivity: sensitivity,
-                                  idleSeconds: idle, layout: deskLayout)
+        let update = machine.step(at: now, metrics: frame, baseline: baseline,
+                                  secondaryBaseline: secondaryBaseline,
+                                  sensitivity: sensitivity, idleSeconds: idle, layout: deskLayout)
         geometry = machine.geometry
         apply(update)
     }
@@ -179,22 +195,116 @@ final class AppCoordinator: ObservableObject {
         statusChanged?(title)
     }
 
-    func calibrate() { beginCalibration(window: 1.5) }
+    private struct ScenesEnvelope: Codable {
+        var activeSceneID: UUID?
+        var scenes: [PostureScene]
+    }
 
-    func startGuidedCalibration(delaySeconds: Int = 3) {
+    private func loadScenes() {
+        guard let data = try? Data(contentsOf: scenesFile),
+              let envelope = try? JSONDecoder().decode(ScenesEnvelope.self, from: data) else { return }
+        scenes = envelope.scenes
+        if let activeID = envelope.activeSceneID, let scene = scenes.first(where: { $0.id == activeID }) {
+            applySceneState(scene)
+        } else if let first = scenes.first {
+            applySceneState(first)
+        }
+    }
+
+    private func persistScenes() {
+        let dir = scenesFile.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let envelope = ScenesEnvelope(activeSceneID: activeSceneID, scenes: scenes)
+        if let data = try? JSONEncoder().encode(envelope) {
+            try? data.write(to: scenesFile, options: .atomic)
+        }
+    }
+
+    private func applySceneState(_ scene: PostureScene) {
+        activeSceneID = scene.id
+        deskLayout = scene.layout
+        baseline = scene.primaryBaseline
+        secondaryBaseline = scene.secondaryBaseline
+        baselineSnapshot = baseline
+        frontBaselineSnapshot = scene.frontBaseline
+        machine.reset()
+        if let primary = baseline, let data = try? JSONEncoder().encode(primary) {
+            defaults.set(data, forKey: "baseline")
+        }
+    }
+
+    func selectScene(_ scene: PostureScene) {
+        applySceneState(scene)
+        persistScenes()
+        notice = "已切换场景「\(scene.name)」"
+    }
+
+    func deleteScene(_ id: UUID) {
+        scenes.removeAll { $0.id == id }
+        if activeSceneID == id {
+            if let next = scenes.first {
+                applySceneState(next)
+            } else {
+                activeSceneID = nil
+                baseline = nil; secondaryBaseline = nil
+                baselineSnapshot = nil; frontBaselineSnapshot = nil
+            }
+        }
+        persistScenes()
+    }
+
+    func saveDraftSceneAndComplete() {
+        let trimmed = draftSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmed.isEmpty ? (deskLayout == .sideDisplay ? "外接大屏工位" : "MacBook 正对工位") : trimmed
+        let work = draftWorkBaseline ?? baseline
+        let front = draftFrontBaseline ?? frontBaselineSnapshot
+        let scene = PostureScene(name: name, layout: deskLayout, frontBaseline: front, workBaseline: work)
+        if let existingIdx = scenes.firstIndex(where: { $0.name == name }) {
+            var updated = scene
+            updated.id = scenes[existingIdx].id
+            scenes[existingIdx] = updated
+            applySceneState(updated)
+        } else {
+            scenes.append(scene)
+            applySceneState(scene)
+        }
+        persistScenes()
+        onboardingCompleted = true
+        panels?.movePetToControlScreen()
+        notice = "已保存场景「\(name)」，大鹅开始巡逻！"
+    }
+
+    func calibrate() {
+        if deskLayout == .sideDisplay {
+            startGuidedCalibration(target: .work, delaySeconds: 3)
+        } else {
+            beginCalibration(window: 1.5, target: .front)
+        }
+    }
+
+    func calibrateFrontStep() {
+        beginCalibration(window: 1.5, target: .front)
+    }
+
+    func calibrateWorkStep(delaySeconds: Int = 3) {
+        startGuidedCalibration(target: .work, delaySeconds: delaySeconds)
+    }
+
+    func startGuidedCalibration(target: CalibrationTarget = .work, delaySeconds: Int = 3) {
         guard gate() == nil else { notice = "请先开启摄像头（如正在电池休眠请点继续使用），再进行校准。"; return }
         guard !calibrating, countdownSeconds == 0 else { return }
         calibrationID += 1
         let id = calibrationID
+        calibratingTarget = target
         countdownSeconds = delaySeconds
-        notice = deskLayout == .sideDisplay
-            ? "请自然看向你平时工作的主显示屏并坐直…"
-            : "请挺直坐好并看向摄像头…"
+        notice = target == .front
+            ? "请正脸看向摄像头并挺直坐好…"
+            : "请自然转向你平时工作的主显示屏并坐直…"
         func tick(_ remaining: Int) {
             guard self.calibrationID == id else { return }
             if remaining <= 0 {
                 self.countdownSeconds = 0
-                self.beginCalibration(window: 1.5)
+                self.beginCalibration(window: 1.5, target: target)
                 return
             }
             self.countdownSeconds = remaining
@@ -207,12 +317,27 @@ final class AppCoordinator: ObservableObject {
     }
 
     func completeOnboarding() {
-        onboardingCompleted = true
-        panels?.movePetToControlScreen()
+        if draftFrontBaseline != nil || draftWorkBaseline != nil {
+            saveDraftSceneAndComplete()
+        } else {
+            onboardingCompleted = true
+            panels?.movePetToControlScreen()
+        }
     }
 
-    func reopenOnboarding() {
+    func reopenOnboarding(newScene: Bool = false) {
         onboardingStep = 1
+        if newScene {
+            draftFrontBaseline = nil
+            draftWorkBaseline = nil
+            draftSceneName = deskLayout == .sideDisplay ? "外接大屏工位 \(scenes.count + 1)" : "正对镜头工位 \(scenes.count + 1)"
+        } else {
+            draftFrontBaseline = frontBaselineSnapshot
+            draftWorkBaseline = baselineSnapshot
+            if let current = scenes.first(where: { $0.id == activeSceneID }) {
+                draftSceneName = current.name
+            }
+        }
         onboardingCompleted = false
     }
 
@@ -220,32 +345,65 @@ final class AppCoordinator: ObservableObject {
         panels?.movePetToControlScreen()
     }
 
-    private func beginCalibration(window: Double) {
+    private func beginCalibration(window: Double, target: CalibrationTarget = .work) {
         guard gate() == nil else { notice = "请先恢复摄像头，再挺直坐好进行校准。"; return }
         guard !calibrating else { return }
         dismissToast()
         machine.reset(); apply(PostureUpdate(.uncalibrated))
+        calibratingTarget = target
+        let stepLayout: DeskLayout = (target == .front) ? .facingCamera : deskLayout
         samples = []
-        if let (frame, time) = lastSample, now - time < 1, frame.isCalibratable(for: deskLayout) { samples.append(frame) }
+        if let (frame, time) = lastSample, now - time < 1, frame.isCalibratable(for: stepLayout) { samples.append(frame) }
         calibrating = true
-        notice = deskLayout == .sideDisplay ? "保持看主显示屏的挺直姿势，正在锁定…" : "请挺直坐好，目视摄像头…"
+        notice = target == .front
+            ? "第 1 步：正对摄像头保持挺直，正在锁人体比例尺…"
+            : "第 2 步：保持正常看主屏的挺直姿势，正在锁工作基准…"
         camera.setRate(6)
         let id = calibrationID
         DispatchQueue.main.asyncAfter(deadline: .now() + window) { [weak self] in
             guard let self, self.calibrating, self.calibrationID == id else { return }
-            let result = CalibrationMath.baseline(self.samples, layout: self.deskLayout)
+            let result = CalibrationMath.baseline(self.samples, layout: stepLayout)
             self.cancelCalibration()
-            if let result, let data = try? JSONEncoder().encode(result) {
-                self.baseline = result; self.baselineSnapshot = result
-                self.defaults.set(data, forKey: "baseline")
-                self.notice = self.deskLayout == .sideDisplay
-                    ? "已锁定外接大屏坐姿基准！以后保持看主屏挺直即可。"
-                    : "已锁定标准坐姿！绿线就是你的护颈基准。"
+            if let result {
+                if target == .front {
+                    self.draftFrontBaseline = result
+                    self.frontBaselineSnapshot = result
+                    if self.deskLayout == .facingCamera {
+                        self.draftWorkBaseline = result
+                        self.baseline = result
+                        self.secondaryBaseline = nil
+                        self.baselineSnapshot = result
+                    } else if self.baseline == nil {
+                        self.baseline = result
+                        self.baselineSnapshot = result
+                    } else {
+                        self.secondaryBaseline = result
+                    }
+                    self.notice = self.deskLayout == .sideDisplay
+                        ? "✅ 第 1 步正脸比例尺已锁定！现在点第 2 步，转向外接大屏再定一下。"
+                        : "✅ 已锁定正对摄像头基准！"
+                } else {
+                    self.draftWorkBaseline = result
+                    self.baseline = result
+                    self.secondaryBaseline = self.draftFrontBaseline ?? self.frontBaselineSnapshot
+                    self.baselineSnapshot = result
+                    self.notice = "✅ 第 2 步正常看屏基准已锁定！可以起个名字保存场景。"
+                }
+                if let primary = self.baseline, let data = try? JSONEncoder().encode(primary) {
+                    self.defaults.set(data, forKey: "baseline")
+                }
+                if self.onboardingCompleted, let activeID = self.activeSceneID,
+                   let idx = self.scenes.firstIndex(where: { $0.id == activeID }) {
+                    self.scenes[idx].layout = self.deskLayout
+                    if target == .front { self.scenes[idx].frontBaseline = result }
+                    if target == .work || self.deskLayout == .facingCamera { self.scenes[idx].workBaseline = result }
+                    self.persistScenes()
+                }
                 if self.audible { self.audio.effect("parry") }
             } else {
-                self.notice = self.deskLayout == .sideDisplay
-                    ? "画面中未稳定识别到人脸，请微调摄像头角度确保拍到你的侧脸后重试。"
-                    : "没能看清双眼，请面向摄像头，再校准一次。"
+                self.notice = target == .front
+                    ? "没能看清双眼，请正脸面对摄像头再试一次。"
+                    : "画面中未稳定识别到人脸，请确保摄像头能拍到你的侧脸后重试。"
             }
         }
     }
