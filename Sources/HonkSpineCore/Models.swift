@@ -46,7 +46,7 @@ public enum DeskLayout: String, CaseIterable, Codable {
     public var yawToleranceDeg: Double {
         switch self {
         case .facingCamera: return 24
-        case .sideDisplay: return 36
+        case .sideDisplay: return 42
         }
     }
 }

@@ -70,7 +70,7 @@ private struct PostureHUDOverlay: View {
 
             // 1. Calibration safe band + baseline reference line + slouch red line
             if let b = baseline {
-                let sideMode = (layout == .sideDisplay) || (b.faceOnly == true) || (geometry?.ipdUnstable == true)
+                let sideMode = (layout == .sideDisplay) || (b.faceOnly == true) || abs(b.yawDeg) >= 15 || (geometry?.ipdUnstable == true)
                 let refVisionY = sideMode ? b.faceMidY : b.eyeCenterY
                 let baseY = CGFloat(1.0 - refVisionY) * h
                 let redVisionY = sideMode

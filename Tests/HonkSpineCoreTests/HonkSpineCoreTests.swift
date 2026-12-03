@@ -17,13 +17,37 @@ struct HonkSpineCoreTests {
         #expect(b == baseline)
     }
     @Test func testGeometryAndSensitivity() {
-        for (sample, reason) in [(frame(eye: 0.57), CritiqueReason.slouch), (frame(ipd: 0.12), .forward), (frame(roll: -18), .tilt)] {
+        for (sample, reason) in [
+            (frame(eye: 0.57), CritiqueReason.slouch),
+            (PostureMetrics(eyeCenterY: 0.65, ipd: 0.12, faceMidY: 0.55, faceHeight: 0.42, rollDeg: 0, yawDeg: 0, confidence: 1, lumaMean: 100), .forward),
+            (frame(roll: -18), .tilt)
+        ] {
             let g = CalibrationMath.evaluate(sample, baseline: baseline, recentIPD: [], sensitivity: .balanced)
             #expect(g.reason == reason)
             #expect(g.deviation > 1)
             #expect(CalibrationMath.evaluate(sample, baseline: baseline, recentIPD: [], sensitivity: .relaxed).deviation < 1)
             #expect(CalibrationMath.evaluate(sample, baseline: baseline, recentIPD: [], sensitivity: .strict).deviation > 1)
         }
+    }
+    @Test func testYawChangeDoesNotInflateScreenDistanceZoom() {
+        // Real-world regression: baseline captured at yaw=47.4 deg had foreshortened ipd=0.0666, faceHeight=0.179.
+        let angledBase = CalibrationMath.baseline([
+            PostureMetrics(eyeCenterY: 0.638, ipd: 0.0666, faceMidY: 0.609, faceHeight: 0.179,
+                           rollDeg: -4.4, yawDeg: 47.4, confidence: 1, lumaMean: 100)
+        ])!
+        // User sits straight facing camera at the exact same distance: ipd jumps to 0.098, faceHeight stays 0.179.
+        let facingNow = PostureMetrics(eyeCenterY: 0.638, ipd: 0.098, faceMidY: 0.609, faceHeight: 0.179,
+                                       rollDeg: 0, yawDeg: 0, confidence: 1, lumaMean: 100)
+        let g = CalibrationMath.evaluate(facingNow, baseline: angledBase, recentIPD: [], sensitivity: .balanced)
+        #expect(abs(g.zoom - 1.0) < 0.02)
+        #expect(g.deviation < 1.0)
+
+        // Actually leaning 22% closer increases faceHeight to 0.219 -> properly triggers forward-head alert.
+        let leanedIn = PostureMetrics(eyeCenterY: 0.638, ipd: 0.120, faceMidY: 0.609, faceHeight: 0.219,
+                                      rollDeg: 0, yawDeg: 0, confidence: 1, lumaMean: 100)
+        let gLean = CalibrationMath.evaluate(leanedIn, baseline: angledBase, recentIPD: [], sensitivity: .balanced)
+        #expect(gLean.reason == .forward)
+        #expect(gLean.deviation > 1.0)
     }
     @Test func testBodyPoseDetectsHunchedNeckAndUnevenShoulders() {
         let baseFrame = PostureMetrics(

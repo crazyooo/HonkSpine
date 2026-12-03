@@ -52,20 +52,27 @@ public enum CalibrationMath {
         let spread = mean > 0 ? sqrt(variance) / mean : 0
         let unstable = values.count == 5 && spread > 0.08
         let sideMode = (layout == .sideDisplay) || (b.faceOnly == true)
-        let rectOnly = sideMode || unstable || !current.calibratable
+        let angledFace = abs(current.yawDeg) >= 15 || abs(b.yawDeg) >= 15
+        let rectOnly = sideMode || angledFace || unstable || !current.calibratable
         let slouch = rectOnly ? (b.faceMidY - current.faceMidY) / max(b.faceHeight, 0.01)
                               : (b.eyeCenterY - (current.eyeCenterY ?? b.eyeCenterY)) / max(b.ipd, 0.01)
         let rectZoom = current.faceHeight / max(b.faceHeight, 0.01)
-        let zoom = rectOnly ? rectZoom : (current.ipd ?? b.ipd) / max(b.ipd, 0.01)
+        let zoom: Double
+        if rectOnly {
+            zoom = rectZoom
+        } else {
+            let ipdZoom = (current.ipd ?? b.ipd) / max(b.ipd, 0.01)
+            // Use the more conservative scale when facing straight to prevent slight head turns from spiking distance.
+            zoom = min(ipdZoom, rectZoom * 1.06)
+        }
         let roll = abs(current.rollDeg - b.rollDeg)
         let yaw = abs(current.yawDeg - b.yawDeg)
         let thresholds = sensitivity.limits
         var deviation = slouch / thresholds.slouch
         var reason = CritiqueReason.slouch
         let forward = (zoom - 1) / (thresholds.zoom - 1)
-        // In side-display mode, faceHeight zoom still reliably catches leaning closer to the monitor;
-        // only disable forward-head when facing-camera IPD is unstable due to reflection.
-        let allowForward = sideMode || !rectOnly
+        // Disable forward-head only when IPD is unstable from reflection while facing camera straight on.
+        let allowForward = sideMode || angledFace || !unstable
         if allowForward && forward > deviation { deviation = forward; reason = .forward }
         if roll / thresholds.roll > deviation { deviation = roll / thresholds.roll; reason = .tilt }
 
