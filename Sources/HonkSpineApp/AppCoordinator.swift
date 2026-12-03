@@ -58,6 +58,7 @@ final class AppCoordinator: ObservableObject {
     func start() {
         panels = FloatingPanelController(model: self)
         panels?.showPet()
+        panels?.showControlPanel()
         camera.onFrame = { [weak self] token, frame in
             guard let self, token == self.generation, self.wanted == true else { return }
             self.receive(frame)
@@ -190,6 +191,7 @@ final class AppCoordinator: ObservableObject {
     func retry() { camera.resetConfiguration(); failed = false; reconcile() }
     func openPacks() { NSWorkspace.shared.open(audio.packs) }
     func simulate() { showCrit(.slouch, demo: true) }
+    func toggleControlPanel() { panels?.toggleControlPanel() }
 
     private func showCrit(_ cause: CritiqueReason, demo: Bool) {
         toastID += 1
