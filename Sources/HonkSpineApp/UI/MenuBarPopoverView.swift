@@ -1217,7 +1217,7 @@ struct MenuBarPopoverView: View {
 
                         if model.onlineConfigExpanded {
                             VStack(alignment: .leading, spacing: 5) {
-                                TextField("VPS 服务器地址（如 https://goose.你的域名.com）", text: $model.onlineServerURL)
+                                TextField("服务器地址（默认 https://goose.crazymaxcode.com）", text: $model.onlineServerURL)
                                     .textFieldStyle(.roundedBorder).font(.system(size: 11))
                                 HStack(spacing: 6) {
                                     TextField("你的昵称", text: $model.onlineNickname)

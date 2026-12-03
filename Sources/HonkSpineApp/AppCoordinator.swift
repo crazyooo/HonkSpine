@@ -127,13 +127,13 @@ final class AppCoordinator: ObservableObject {
         alertIntensity = AlertIntensity(rawValue: defaults.string(forKey: "alertIntensity") ?? "") ?? .fullscreen
         batterySleep = defaults.object(forKey: "battery") as? Bool ?? false
         onlineEnabled = defaults.bool(forKey: "onlineEnabled")
-        onlineServerURL = defaults.string(forKey: "onlineServerURL") ?? ""
+        onlineServerURL = defaults.string(forKey: "onlineServerURL") ?? "https://goose.crazymaxcode.com"
         onlineNickname = defaults.string(forKey: "onlineNickname") ?? (NSFullUserName().isEmpty ? "大鹅宿主" : NSFullUserName())
         onlineShareGlobal = defaults.object(forKey: "onlineShareGlobal") as? Bool ?? true
         onlineRoomCode = defaults.string(forKey: "onlineRoomCode") ?? ""
         onlineRoomName = defaults.string(forKey: "onlineRoomName") ?? ""
         leaderboardOnlineTab = defaults.bool(forKey: "onlineEnabled")
-        onlineConfigExpanded = (defaults.string(forKey: "onlineServerURL") ?? "").isEmpty
+        onlineConfigExpanded = !defaults.bool(forKey: "onlineEnabled")
         refreshLaunchAtLoginStatus()
         closed = defaults.bool(forKey: "closed")
         truceUntil = defaults.object(forKey: "truceUntil") as? Date
