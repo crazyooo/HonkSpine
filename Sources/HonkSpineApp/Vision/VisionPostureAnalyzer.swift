@@ -2,16 +2,26 @@ import AVFoundation
 import Vision
 import HonkSpineCore
 
+struct VisionOverlay {
+    let faceBox: CGRect?
+    let leftEye: CGPoint?
+    let rightEye: CGPoint?
+    let eyeCenterY: Double?
+}
+
 struct VisionPostureAnalyzer {
-    func analyze(_ buffer: CVPixelBuffer) throws -> PostureMetrics {
+    func analyze(_ buffer: CVPixelBuffer) throws -> (PostureMetrics, VisionOverlay) {
         let luma = brightness(buffer)
         let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up)
         let faces = VNDetectFaceRectanglesRequest()
         if VNDetectFaceRectanglesRequest.supportedRevisions.contains(3) { faces.revision = 3 }
         try handler.perform([faces])
         guard let face = faces.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }) else {
-            return PostureMetrics(eyeCenterY: nil, ipd: nil, faceMidY: 0, faceHeight: 0, rollDeg: 0,
-                                  yawDeg: 0, confidence: 0, lumaMean: luma)
+            return (
+                PostureMetrics(eyeCenterY: nil, ipd: nil, faceMidY: 0, faceHeight: 0, rollDeg: 0,
+                               yawDeg: 0, confidence: 0, lumaMean: luma),
+                VisionOverlay(faceBox: nil, leftEye: nil, rightEye: nil, eyeCenterY: nil)
+            )
         }
         let box = face.boundingBox
         let landmarks = VNDetectFaceLandmarksRequest()
@@ -19,24 +29,26 @@ struct VisionPostureAnalyzer {
         try? handler.perform([landmarks])
         let eyes = landmarks.results?.first?.landmarks
         let aspect = Double(CVPixelBufferGetWidth(buffer)) / Double(CVPixelBufferGetHeight(buffer))
-        func center(_ region: VNFaceLandmarkRegion2D?) -> CGPoint? {
+        func normalizedCenter(_ region: VNFaceLandmarkRegion2D?) -> CGPoint? {
             guard let region, region.pointCount > 0 else { return nil }
             let points = region.normalizedPoints
             let x = points.reduce(0) { $0 + $1.x } / Double(points.count)
             let y = points.reduce(0) { $0 + $1.y } / Double(points.count)
-            return CGPoint(x: (box.minX + x * box.width) * aspect, y: box.minY + y * box.height)
+            return CGPoint(x: box.minX + x * box.width, y: box.minY + y * box.height)
         }
-        let left = center(eyes?.leftPupil) ?? center(eyes?.leftEye)
-        let right = center(eyes?.rightPupil) ?? center(eyes?.rightEye)
+        let leftRaw = normalizedCenter(eyes?.leftPupil) ?? normalizedCenter(eyes?.leftEye)
+        let rightRaw = normalizedCenter(eyes?.rightPupil) ?? normalizedCenter(eyes?.rightEye)
         var ipd: Double?, eyeY: Double?
-        if let left, let right {
-            ipd = hypot(left.x - right.x, left.y - right.y)
-            eyeY = (left.y + right.y) / 2
+        if let leftRaw, let rightRaw {
+            ipd = hypot((leftRaw.x - rightRaw.x) * aspect, leftRaw.y - rightRaw.y)
+            eyeY = (leftRaw.y + rightRaw.y) / 2
         }
-        return PostureMetrics(eyeCenterY: eyeY, ipd: ipd, faceMidY: box.midY, faceHeight: box.height,
-                              rollDeg: (face.roll?.doubleValue ?? 0) * 180 / .pi,
-                              yawDeg: (face.yaw?.doubleValue ?? 0) * 180 / .pi,
-                              confidence: Double(face.confidence), lumaMean: luma)
+        let metrics = PostureMetrics(eyeCenterY: eyeY, ipd: ipd, faceMidY: box.midY, faceHeight: box.height,
+                                     rollDeg: (face.roll?.doubleValue ?? 0) * 180 / .pi,
+                                     yawDeg: (face.yaw?.doubleValue ?? 0) * 180 / .pi,
+                                     confidence: Double(face.confidence), lumaMean: luma)
+        let overlay = VisionOverlay(faceBox: box, leftEye: leftRaw, rightEye: rightRaw, eyeCenterY: eyeY)
+        return (metrics, overlay)
     }
 
     private func brightness(_ buffer: CVPixelBuffer) -> Double {

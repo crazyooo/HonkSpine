@@ -5,12 +5,13 @@ final class CameraCaptureService: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private let queue = DispatchQueue(label: "HonkSpine.camera", qos: .userInitiated)
     private let session = AVCaptureSession()
     private let analyzer = VisionPostureAnalyzer()
-    private var generation = 0, rate = 1.0, lastFrame = -Double.infinity
+    private var generation = 0, rate = 1.0, previewBoost = false, lastFrame = -Double.infinity
     private var configured = false
     private var activeDeviceID: String?
     private var disconnectObserver: NSObjectProtocol?
+    var previewSession: AVCaptureSession { session }
     // Callbacks arrive on the main thread, tagged so pending frames cannot reopen a paused session.
-    var onFrame: ((Int, PostureMetrics) -> Void)?
+    var onFrame: ((Int, PostureMetrics, VisionOverlay) -> Void)?
     var onRunning: ((Int) -> Void)?
     var onError: ((Int, String) -> Void)?
 
@@ -34,6 +35,8 @@ final class CameraCaptureService: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
 
     func setRate(_ value: Double) { queue.async { self.rate = value } }
+
+    func setPreviewBoost(_ enabled: Bool) { queue.async { self.previewBoost = enabled } }
 
     func resetConfiguration() {
         queue.async { self.teardownSession() }
@@ -115,12 +118,13 @@ final class CameraCaptureService: NSObject, AVCaptureVideoDataOutputSampleBuffer
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = ProcessInfo.processInfo.systemUptime
-        guard session.isRunning, now - lastFrame >= 1 / rate, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let effectiveRate = previewBoost ? max(rate, 5.0) : rate
+        guard session.isRunning, now - lastFrame >= 1 / effectiveRate, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         lastFrame = now
         let token = generation
         do {
-            let result = try analyzer.analyze(pixels)
-            DispatchQueue.main.async { self.onFrame?(token, result) }
+            let (result, overlay) = try analyzer.analyze(pixels)
+            DispatchQueue.main.async { self.onFrame?(token, result, overlay) }
         } catch { teardownSession(); fail(token, "画面分析暂时中断，可点「重试摄像头」。") }
     }
 }

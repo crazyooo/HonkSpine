@@ -47,21 +47,27 @@ private final class ToastHost: NSHostingView<CritiqueToastView> {
 }
 final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let pet = PetPanel(size: NSSize(width: 184, height: 146))
-    private let toast = ToastPanel(size: NSSize(width: 258, height: 126))
-    private let control: NSPanel
+    private let toast = ToastPanel(size: NSSize(width: 286, height: 138))
+    private let control: NSWindow
+    private weak var model: AppCoordinator?
+    private var placedControlOnce = false
+
     init(model: AppCoordinator) {
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 356, height: 520),
-                            styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-        panel.title = "大鹅督察 · 控制面板"
-        panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.contentView = NSHostingView(rootView: MenuBarPopoverView(model: model))
-        self.control = panel
+        self.model = model
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 790, height: 556),
+                              styleMask: [.titled, .closable, .miniaturizable],
+                              backing: .buffered, defer: false)
+        window.title = "大鹅督察 · 脊柱指挥台"
+        window.titlebarAppearsTransparent = true
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.08, blue: 0.11, alpha: 1)
+        window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
+        window.collectionBehavior = [.moveToActiveSpace]
+        window.contentView = NSHostingView(rootView: MenuBarPopoverView(model: model))
+        self.control = window
         super.init()
+        control.delegate = self
         pet.hasShadow = false; pet.isMovableByWindowBackground = false
         let petHost = PetHost(rootView: DesktopPetView(model: model))
         petHost.onToggleControl = { [weak self] in self?.toggleControlPanel() }
@@ -78,29 +84,39 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
     func showPet() { pet.orderFrontRegardless() }
     func showControlPanel() {
-        placeControlPanel()
-        control.orderFrontRegardless()
+        if !placedControlOnce {
+            placeControlPanel()
+            placedControlOnce = true
+        }
+        model?.setControlPanelVisible(true)
+        control.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
     func toggleControlPanel() {
         if control.isVisible {
             control.orderOut(nil)
+            model?.setControlPanelVisible(false)
         } else {
             showControlPanel()
         }
     }
+    func windowWillClose(_ notification: Notification) {
+        if (notification.object as? NSWindow) === control {
+            model?.setControlPanelVisible(false)
+        }
+    }
     func windowDidMove(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === pet else { return }
         UserDefaults.standard.set(NSStringFromPoint(pet.frame.origin), forKey: "petOrigin")
         if toast.isVisible { placeToast() }
     }
     private func placeControlPanel() {
-        let bounds = (pet.screen ?? NSScreen.main)?.visibleFrame ?? pet.frame
-        let size = control.contentView?.fittingSize ?? control.frame.size
-        let panelWidth = max(356, size.width)
-        let panelHeight = min(bounds.height - 40, max(440, size.height + 28))
-        let x = max(bounds.minX + 12, min(pet.frame.maxX - panelWidth, bounds.maxX - panelWidth - 16))
-        let above = pet.frame.maxY + 12
-        let y = above + panelHeight <= bounds.maxY ? above : max(bounds.minY + 16, bounds.maxY - panelHeight - 24)
-        control.setFrame(NSRect(x: x, y: y, width: panelWidth, height: panelHeight), display: true)
+        let bounds = (pet.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let width: CGFloat = min(790, bounds.width - 40)
+        let height: CGFloat = min(556, bounds.height - 40)
+        let x = bounds.midX - width / 2
+        let y = bounds.midY - height / 2
+        control.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
     }
     private func placeToast() {
         let bounds = (pet.screen ?? NSScreen.main)?.visibleFrame ?? pet.frame

@@ -27,7 +27,7 @@ public struct CalibrationBaseline: Codable, Equatable {
 
 public enum Sensitivity: String, CaseIterable, Codable {
     case relaxed, balanced, strict
-    var limits: (slouch: Double, zoom: Double, roll: Double) {
+    public var limits: (slouch: Double, zoom: Double, roll: Double) {
         switch self {
         case .relaxed: return (0.85, 1.24, 20)
         case .balanced: return (0.70, 1.18, 16)

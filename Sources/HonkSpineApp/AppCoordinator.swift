@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import HonkSpineCore
 
@@ -5,6 +6,10 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var state: PostureState = .uncalibrated
     @Published private(set) var snapshot: GameSnapshot?
     @Published private(set) var geometry: Geometry?
+    @Published private(set) var overlay: VisionOverlay?
+    @Published private(set) var baselineSnapshot: CalibrationBaseline?
+    @Published private(set) var cameraRunning = false
+    @Published private(set) var headphonesReady = false
     @Published private(set) var luma = 0.0
     @Published private(set) var idle = 0.0
     @Published private(set) var notice = ""
@@ -21,6 +26,7 @@ final class AppCoordinator: ObservableObject {
     @Published var audioPolicy: AudioPolicy { didSet { defaults.set(audioPolicy.rawValue, forKey: "audio"); if !audible { audio.stop() } } }
     @Published var batterySleep: Bool { didSet { defaults.set(batterySleep, forKey: "battery"); reconcile() } }
     @Published var debugExpanded = false
+    var previewSession: AVCaptureSession { camera.previewSession }
     var statusChanged: ((String) -> Void)?
     private let defaults = UserDefaults.standard
     private let camera = CameraCaptureService(), guardService = SystemGuardService(), hotkeys = GlobalHotKeyManager()
@@ -47,7 +53,10 @@ final class AppCoordinator: ObservableObject {
         batterySleep = defaults.object(forKey: "battery") as? Bool ?? true
         closed = defaults.bool(forKey: "closed")
         truceUntil = defaults.object(forKey: "truceUntil") as? Date
-        if let data = defaults.data(forKey: "baseline") { baseline = try? JSONDecoder().decode(CalibrationBaseline.self, from: data) }
+        if let data = defaults.data(forKey: "baseline") {
+            baseline = try? JSONDecoder().decode(CalibrationBaseline.self, from: data)
+            baselineSnapshot = baseline
+        }
         do {
             stats = try GameStatsStore(file: root.appendingPathComponent("stats.json"))
             snapshot = stats?.snapshot(at: Date())
@@ -59,16 +68,19 @@ final class AppCoordinator: ObservableObject {
         panels = FloatingPanelController(model: self)
         panels?.showPet()
         panels?.showControlPanel()
-        camera.onFrame = { [weak self] token, frame in
+        camera.onFrame = { [weak self] token, frame, overlay in
             guard let self, token == self.generation, self.wanted == true else { return }
+            self.overlay = overlay
             self.receive(frame)
         }
         camera.onRunning = { [weak self] token in
             guard let self, token == self.generation else { return }
+            self.cameraRunning = true
             self.startedAt = self.now
         }
         camera.onError = { [weak self] token, message in
             guard let self, token == self.generation else { return }
+            self.cameraRunning = false
             self.failed = true; self.notice = message; self.reconcile()
         }
         hotkeys.action = { [weak self] id in
@@ -92,6 +104,7 @@ final class AppCoordinator: ObservableObject {
 
     private func reconcile() {
         idle = guardService.idle
+        headphonesReady = guardService.headphones
         if !guardService.battery { batteryOverride = false }
         if let until = truceUntil, until <= Date() { truceUntil = nil; defaults.removeObject(forKey: "truceUntil") }
         let pause = gate()
@@ -99,7 +112,8 @@ final class AppCoordinator: ObservableObject {
         if wanted != enable {
             wanted = enable
             generation += 1
-            machine.reset(); lastSample = nil; geometry = nil
+            machine.reset(); lastSample = nil; geometry = nil; overlay = nil
+            if !enable { cameraRunning = false }
             cancelCalibration()
             camera.setEnabled(enable, generation: generation)
             startedAt = nil
@@ -173,7 +187,7 @@ final class AppCoordinator: ObservableObject {
             let result = CalibrationMath.baseline(self.samples)
             self.cancelCalibration()
             if let result, let data = try? JSONEncoder().encode(result) {
-                self.baseline = result; self.defaults.set(data, forKey: "baseline"); self.notice = "已记住你的坐姿。"
+                self.baseline = result; self.baselineSnapshot = result; self.defaults.set(data, forKey: "baseline"); self.notice = "已锁定标准坐姿！绿线就是你的护颈基准。"
             } else { self.notice = "没能看清双眼，请面向摄像头，再校准一次。" }
         }
     }
@@ -192,6 +206,7 @@ final class AppCoordinator: ObservableObject {
     func openPacks() { NSWorkspace.shared.open(audio.packs) }
     func simulate() { showCrit(.slouch, demo: true) }
     func toggleControlPanel() { panels?.toggleControlPanel() }
+    func setControlPanelVisible(_ visible: Bool) { camera.setPreviewBoost(visible) }
 
     private func showCrit(_ cause: CritiqueReason, demo: Bool) {
         toastID += 1
