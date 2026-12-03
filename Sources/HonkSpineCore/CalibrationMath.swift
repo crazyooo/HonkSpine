@@ -11,8 +11,8 @@ public struct Geometry {
 }
 
 public enum CalibrationMath {
-    public static func baseline(_ samples: [PostureMetrics]) -> CalibrationBaseline? {
-        let valid = samples.filter(\.calibratable)
+    public static func baseline(_ samples: [PostureMetrics], layout: DeskLayout = .facingCamera) -> CalibrationBaseline? {
+        let valid = samples.filter { $0.isCalibratable(for: layout) }
         guard !valid.isEmpty else { return nil }
         func median(_ values: [Double]) -> Double {
             let v = values.sorted()
@@ -21,29 +21,38 @@ public enum CalibrationMath {
         func optionalMedian(_ values: [Double]) -> Double? {
             values.isEmpty ? nil : median(values)
         }
+        let eyeYs = valid.compactMap(\.eyeCenterY)
+        let ipds = valid.compactMap(\.ipd).filter { $0 > 0 }
+        let faceMidY = median(valid.map(\.faceMidY))
+        let faceHeight = median(valid.map(\.faceHeight))
+        let hasFullEyes = !eyeYs.isEmpty && !ipds.isEmpty
+        let useFaceOnly = (layout == .sideDisplay) || !hasFullEyes
         let bodySamples = valid.filter(\.hasBodyPose)
         return CalibrationBaseline(
-            eyeCenterY: median(valid.compactMap(\.eyeCenterY)),
-            ipd: median(valid.compactMap(\.ipd)),
-            faceMidY: median(valid.map(\.faceMidY)),
-            faceHeight: median(valid.map(\.faceHeight)),
+            eyeCenterY: hasFullEyes ? median(eyeYs) : (faceMidY + faceHeight * 0.14),
+            ipd: hasFullEyes ? median(ipds) : max(faceHeight * 0.30, 0.04),
+            faceMidY: faceMidY,
+            faceHeight: faceHeight,
             rollDeg: median(valid.map(\.rollDeg)),
             yawDeg: median(valid.map(\.yawDeg)),
             shoulderMidY: optionalMedian(bodySamples.compactMap(\.shoulderMidY)),
             shoulderWidth: optionalMedian(bodySamples.compactMap(\.shoulderWidth)),
             shoulderTiltDeg: optionalMedian(bodySamples.compactMap(\.shoulderTiltDeg)),
-            neckLength: optionalMedian(bodySamples.compactMap(\.neckLength))
+            neckLength: optionalMedian(bodySamples.compactMap(\.neckLength)),
+            faceOnly: useFaceOnly ? true : nil
         )
     }
 
     public static func evaluate(_ current: PostureMetrics, baseline b: CalibrationBaseline,
-                                recentIPD: [Double], sensitivity: Sensitivity) -> Geometry {
+                                recentIPD: [Double], sensitivity: Sensitivity,
+                                layout: DeskLayout = .facingCamera) -> Geometry {
         let values = recentIPD.suffix(5)
         let mean = values.reduce(0, +) / Double(max(1, values.count))
         let variance = values.reduce(0) { $0 + pow($1 - mean, 2) } / Double(max(1, values.count))
         let spread = mean > 0 ? sqrt(variance) / mean : 0
         let unstable = values.count == 5 && spread > 0.08
-        let rectOnly = unstable || !current.calibratable
+        let sideMode = (layout == .sideDisplay) || (b.faceOnly == true)
+        let rectOnly = sideMode || unstable || !current.calibratable
         let slouch = rectOnly ? (b.faceMidY - current.faceMidY) / max(b.faceHeight, 0.01)
                               : (b.eyeCenterY - (current.eyeCenterY ?? b.eyeCenterY)) / max(b.ipd, 0.01)
         let rectZoom = current.faceHeight / max(b.faceHeight, 0.01)
@@ -54,7 +63,10 @@ public enum CalibrationMath {
         var deviation = slouch / thresholds.slouch
         var reason = CritiqueReason.slouch
         let forward = (zoom - 1) / (thresholds.zoom - 1)
-        if !rectOnly && forward > deviation { deviation = forward; reason = .forward }
+        // In side-display mode, faceHeight zoom still reliably catches leaning closer to the monitor;
+        // only disable forward-head when facing-camera IPD is unstable due to reflection.
+        let allowForward = sideMode || !rectOnly
+        if allowForward && forward > deviation { deviation = forward; reason = .forward }
         if roll / thresholds.roll > deviation { deviation = roll / thresholds.roll; reason = .tilt }
 
         // Body pose fusion (activated automatically when both shoulders are visible)

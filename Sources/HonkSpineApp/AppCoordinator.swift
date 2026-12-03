@@ -15,6 +15,7 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var notice = ""
     @Published private(set) var storageNotice = ""
     @Published private(set) var calibrating = false
+    @Published private(set) var countdownSeconds = 0
     @Published private(set) var shakenAt = Date.distantPast
     @Published private(set) var recoveredAt = Date.distantPast
     @Published private(set) var reason = CritiqueReason.slouch
@@ -22,6 +23,9 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var simulated = false
     @Published private(set) var truceUntil: Date?
     @Published private(set) var closed = false
+    @Published var onboardingCompleted: Bool { didSet { defaults.set(onboardingCompleted, forKey: "onboardingCompleted") } }
+    @Published var onboardingStep = 1
+    @Published var deskLayout: DeskLayout { didSet { defaults.set(deskLayout.rawValue, forKey: "deskLayout"); machine.reset() } }
     @Published var sensitivity: Sensitivity { didSet { defaults.set(sensitivity.rawValue, forKey: "sensitivity"); machine.reset() } }
     @Published var audioPolicy: AudioPolicy { didSet { defaults.set(audioPolicy.rawValue, forKey: "audio"); if !audible { audio.stop() } } }
     @Published var alertIntensity: AlertIntensity { didSet { defaults.set(alertIntensity.rawValue, forKey: "alertIntensity") } }
@@ -49,6 +53,8 @@ final class AppCoordinator: ObservableObject {
     init() {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("HonkSpine")
         audio = SoundFeedbackPlayer(root: root)
+        onboardingCompleted = defaults.bool(forKey: "onboardingCompleted")
+        deskLayout = DeskLayout(rawValue: defaults.string(forKey: "deskLayout") ?? "") ?? .facingCamera
         sensitivity = Sensitivity(rawValue: defaults.string(forKey: "sensitivity") ?? "") ?? .balanced
         audioPolicy = AudioPolicy(rawValue: defaults.string(forKey: "audio") ?? "") ?? .headphonesOnly
         alertIntensity = AlertIntensity(rawValue: defaults.string(forKey: "alertIntensity") ?? "") ?? .fullscreen
@@ -143,10 +149,11 @@ final class AppCoordinator: ObservableObject {
     private func receive(_ frame: PostureMetrics) {
         lastSample = (frame, now); luma = frame.lumaMean
         if calibrating {
-            if frame.calibratable { samples.append(frame) } else { samples.removeAll() }
+            if frame.isCalibratable(for: deskLayout) { samples.append(frame) } else { samples.removeAll() }
             return
         }
-        let update = machine.step(at: now, metrics: frame, baseline: baseline, sensitivity: sensitivity, idleSeconds: idle)
+        let update = machine.step(at: now, metrics: frame, baseline: baseline, sensitivity: sensitivity,
+                                  idleSeconds: idle, layout: deskLayout)
         geometry = machine.geometry
         apply(update)
     }
@@ -174,28 +181,77 @@ final class AppCoordinator: ObservableObject {
 
     func calibrate() { beginCalibration(window: 1.5) }
 
+    func startGuidedCalibration(delaySeconds: Int = 3) {
+        guard gate() == nil else { notice = "请先开启摄像头（如正在电池休眠请点继续使用），再进行校准。"; return }
+        guard !calibrating, countdownSeconds == 0 else { return }
+        calibrationID += 1
+        let id = calibrationID
+        countdownSeconds = delaySeconds
+        notice = deskLayout == .sideDisplay
+            ? "请自然看向你平时工作的主显示屏并坐直…"
+            : "请挺直坐好并看向摄像头…"
+        func tick(_ remaining: Int) {
+            guard self.calibrationID == id else { return }
+            if remaining <= 0 {
+                self.countdownSeconds = 0
+                self.beginCalibration(window: 1.5)
+                return
+            }
+            self.countdownSeconds = remaining
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                guard let self, self.calibrationID == id else { return }
+                tick(remaining - 1)
+            }
+        }
+        tick(delaySeconds)
+    }
+
+    func completeOnboarding() {
+        onboardingCompleted = true
+        panels?.movePetToControlScreen()
+    }
+
+    func reopenOnboarding() {
+        onboardingStep = 1
+        onboardingCompleted = false
+    }
+
+    func summonPetToCurrentScreen() {
+        panels?.movePetToControlScreen()
+    }
+
     private func beginCalibration(window: Double) {
         guard gate() == nil else { notice = "请先恢复摄像头，再挺直坐好进行校准。"; return }
         guard !calibrating else { return }
         dismissToast()
         machine.reset(); apply(PostureUpdate(.uncalibrated))
         samples = []
-        if let (frame, time) = lastSample, now - time < 1, frame.calibratable { samples.append(frame) }
-        calibrating = true; notice = "请挺直坐好，目视摄像头…"
+        if let (frame, time) = lastSample, now - time < 1, frame.isCalibratable(for: deskLayout) { samples.append(frame) }
+        calibrating = true
+        notice = deskLayout == .sideDisplay ? "保持看主显示屏的挺直姿势，正在锁定…" : "请挺直坐好，目视摄像头…"
         camera.setRate(6)
         let id = calibrationID
         DispatchQueue.main.asyncAfter(deadline: .now() + window) { [weak self] in
             guard let self, self.calibrating, self.calibrationID == id else { return }
-            let result = CalibrationMath.baseline(self.samples)
+            let result = CalibrationMath.baseline(self.samples, layout: self.deskLayout)
             self.cancelCalibration()
             if let result, let data = try? JSONEncoder().encode(result) {
-                self.baseline = result; self.baselineSnapshot = result; self.defaults.set(data, forKey: "baseline"); self.notice = "已锁定标准坐姿！绿线就是你的护颈基准。"
-            } else { self.notice = "没能看清双眼，请面向摄像头，再校准一次。" }
+                self.baseline = result; self.baselineSnapshot = result
+                self.defaults.set(data, forKey: "baseline")
+                self.notice = self.deskLayout == .sideDisplay
+                    ? "已锁定外接大屏坐姿基准！以后保持看主屏挺直即可。"
+                    : "已锁定标准坐姿！绿线就是你的护颈基准。"
+                if self.audible { self.audio.effect("parry") }
+            } else {
+                self.notice = self.deskLayout == .sideDisplay
+                    ? "画面中未稳定识别到人脸，请微调摄像头角度确保拍到你的侧脸后重试。"
+                    : "没能看清双眼，请面向摄像头，再校准一次。"
+            }
         }
     }
 
     private func cancelCalibration() {
-        calibrationID += 1; calibrating = false; samples.removeAll()
+        calibrationID += 1; calibrating = false; countdownSeconds = 0; samples.removeAll()
         camera.setRate(state.sampleRate)
     }
     func toggleEyes() { closed.toggle(); defaults.set(closed, forKey: "closed"); reconcile() }

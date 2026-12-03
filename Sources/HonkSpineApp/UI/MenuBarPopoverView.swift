@@ -49,8 +49,10 @@ private struct PostureHUDOverlay: View {
     let baseline: CalibrationBaseline?
     let geometry: Geometry?
     let sensitivity: Sensitivity
+    let layout: DeskLayout
     let state: PostureState
     let calibrating: Bool
+    let countdown: Int
 
     private var accentColor: Color {
         switch state {
@@ -66,22 +68,21 @@ private struct PostureHUDOverlay: View {
             let w = size.width
             let h = size.height
 
-            // 1. Calibration safe band + baseline eye line + slouch red line
+            // 1. Calibration safe band + baseline reference line + slouch red line
             if let b = baseline {
-                let baseY = CGFloat(1.0 - b.eyeCenterY) * h
-                let redVisionY: Double
-                if geometry?.ipdUnstable == true {
-                    redVisionY = b.faceMidY - sensitivity.limits.slouch * b.faceHeight
-                } else {
-                    redVisionY = b.eyeCenterY - sensitivity.limits.slouch * b.ipd
-                }
+                let sideMode = (layout == .sideDisplay) || (b.faceOnly == true) || (geometry?.ipdUnstable == true)
+                let refVisionY = sideMode ? b.faceMidY : b.eyeCenterY
+                let baseY = CGFloat(1.0 - refVisionY) * h
+                let redVisionY = sideMode
+                    ? (b.faceMidY - sensitivity.limits.slouch * b.faceHeight)
+                    : (b.eyeCenterY - sensitivity.limits.slouch * b.ipd)
                 let redY = min(h - 6, max(baseY + 8, CGFloat(1.0 - redVisionY) * h))
 
-                // Safe zone band between baseline eye line and red line
+                // Safe zone band between baseline line and red line
                 let bandRect = CGRect(x: 0, y: max(0, baseY - 12), width: w, height: max(8, redY - max(0, baseY - 12)))
                 ctx.fill(Path(bandRect), with: .color(Color(red: 0.18, green: 0.85, blue: 0.52).opacity(0.11)))
 
-                // Green dashed baseline eye line
+                // Green dashed baseline line
                 var greenLine = Path()
                 greenLine.move(to: CGPoint(x: 8, y: baseY))
                 greenLine.addLine(to: CGPoint(x: w - 8, y: baseY))
@@ -95,8 +96,8 @@ private struct PostureHUDOverlay: View {
                 ctx.stroke(redLine, with: .color(Color(red: 0.98, green: 0.32, blue: 0.34).opacity(0.85)),
                            style: StrokeStyle(lineWidth: 1.4, dash: [4, 4]))
 
-                ctx.draw(Text("标准眼线").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color(red: 0.35, green: 0.96, blue: 0.64)),
-                         at: CGPoint(x: 34, y: max(12, baseY - 9)))
+                ctx.draw(Text(sideMode ? "标准基准线" : "标准眼线").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color(red: 0.35, green: 0.96, blue: 0.64)),
+                         at: CGPoint(x: 38, y: max(12, baseY - 9)))
                 ctx.draw(Text("塌腰警戒线").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color(red: 1.0, green: 0.45, blue: 0.45)),
                          at: CGPoint(x: 39, y: min(h - 10, redY + 9)))
 
@@ -215,7 +216,7 @@ private struct PostureHUDOverlay: View {
             frame.move(to: CGPoint(x: w - m - len, y: m)); frame.addLine(to: CGPoint(x: w - m, y: m)); frame.addLine(to: CGPoint(x: w - m, y: m + len))
             frame.move(to: CGPoint(x: m, y: h - m - len)); frame.addLine(to: CGPoint(x: m, y: h - m)); frame.addLine(to: CGPoint(x: m + len, y: h - m))
             frame.move(to: CGPoint(x: w - m - len, y: h - m)); frame.addLine(to: CGPoint(x: w - m, y: h - m)); frame.addLine(to: CGPoint(x: w - m, y: h - m - len))
-            ctx.stroke(frame, with: .color(.white.opacity(calibrating ? 0.85 : 0.35)), lineWidth: 1.5)
+            ctx.stroke(frame, with: .color(.white.opacity(calibrating || countdown > 0 ? 0.85 : 0.35)), lineWidth: 1.5)
         }
     }
 }
@@ -349,15 +350,33 @@ struct MenuBarPopoverView: View {
                             baseline: model.baselineSnapshot,
                             geometry: model.geometry,
                             sensitivity: model.sensitivity,
+                            layout: model.deskLayout,
                             state: model.simulated ? .critical : model.state,
-                            calibrating: model.calibrating
+                            calibrating: model.calibrating,
+                            countdown: model.countdownSeconds
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 14))
 
-                        if model.calibrating {
+                        if model.countdownSeconds > 0 {
+                            VStack(spacing: 8) {
+                                Text("\(model.countdownSeconds)")
+                                    .font(.system(size: 64, weight: .black, design: .rounded))
+                                    .foregroundStyle(Color(red: 0.32, green: 0.95, blue: 0.62))
+                                    .shadow(color: .black.opacity(0.8), radius: 10)
+                                Text(model.deskLayout == .sideDisplay
+                                     ? "请自然看向你的外接主显示屏并坐直！"
+                                     : "请挺直坐好并看向摄像头！")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .padding(.horizontal, 14).padding(.vertical, 7)
+                                    .background(.black.opacity(0.78), in: Capsule())
+                                    .foregroundStyle(.white)
+                            }
+                        } else if model.calibrating {
                             VStack {
                                 Spacer()
-                                Text("🎯 保持挺直看镜头，正在锁定标准眼线…")
+                                Text(model.deskLayout == .sideDisplay
+                                     ? "🎯 保持看主显示屏的坐姿，正在锁定基准…"
+                                     : "🎯 保持挺直看镜头，正在锁定标准眼线…")
                                     .font(.system(size: 12, weight: .semibold))
                                     .padding(.horizontal, 12).padding(.vertical, 6)
                                     .background(.black.opacity(0.72), in: Capsule())
@@ -367,7 +386,9 @@ struct MenuBarPopoverView: View {
                         } else if model.baselineSnapshot == nil {
                             VStack {
                                 Spacer()
-                                Text("挺直坐好对准画面，点击右侧「锁定标准坐姿」")
+                                Text(model.deskLayout == .sideDisplay
+                                     ? "侧脸/外接大屏模式：按正常看主屏姿势锁定基准即可"
+                                     : "挺直坐好对准画面，点击右侧「锁定标准坐姿」")
                                     .font(.system(size: 11, weight: .medium))
                                     .padding(.horizontal, 12).padding(.vertical, 6)
                                     .background(.black.opacity(0.72), in: Capsule())
@@ -473,28 +494,258 @@ struct MenuBarPopoverView: View {
             }
             .frame(width: 430)
 
-            // MARK: - Right Console: Game Hero Card + Controls + Settings
-            VStack(alignment: .leading, spacing: 12) {
+            // MARK: - Right Console: Onboarding Wizard OR Game Hero Console
+            if !model.onboardingCompleted {
+                onboardingConsole
+                    .frame(maxWidth: .infinity)
+            } else {
+                mainGameConsole(s: s, prog: prog)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(18)
+        .frame(width: 790, height: 616)
+        .background(Color(red: 0.06, green: 0.08, blue: 0.11))
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private var onboardingConsole: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Header & Step progress bar
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("🦢 新手入职设置")
+                        .font(.system(size: 19, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Text("第 \(model.onboardingStep) / 3 步")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.18), in: Capsule())
+                        .foregroundStyle(Color(red: 0.35, green: 0.95, blue: 0.64))
+                }
+                HStack(spacing: 6) {
+                    ForEach(1...3, id: \.self) { step in
+                        Capsule()
+                            .fill(step <= model.onboardingStep ? Color(red: 0.24, green: 0.88, blue: 0.56) : Color.white.opacity(0.12))
+                            .frame(height: 5)
+                    }
+                }
+            }
+
+            if model.onboardingStep == 1 {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("1. 你平时怎么看屏幕？")
+                        .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                    Text("选对工位后，大鹅会自动切换对应算法——用外接大屏也能稳稳测驼背，不用强行盯摄像头。")
+                        .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.62))
+
+                    layoutChoiceCard(
+                        layout: .facingCamera,
+                        icon: "laptopcomputer",
+                        title: "正对摄像头办公",
+                        desc: "主要看 MacBook 本机屏，或外接显示器顶部装了摄像头（双眼 + 骨架全精度）"
+                    )
+                    layoutChoiceCard(
+                        layout: .sideDisplay,
+                        icon: "display.2",
+                        title: "外接大屏（侧置 / 下方镜头）",
+                        desc: "主要看外接显示屏，Mac 放旁边或下方。开启侧脸容错与宽视角追踪，不要求直视镜头！"
+                    )
+
+                    if !model.cameraRunning {
+                        HStack(spacing: 8) {
+                            Image(systemName: "info.circle.fill").foregroundStyle(.orange)
+                            Text("左侧画面未开启（\(model.state.rawValue)），可先点左侧按钮唤醒摄像头确认取景。")
+                                .font(.system(size: 11)).foregroundStyle(.orange)
+                        }
+                        .padding(9)
+                        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+                    }
+                }
+            } else if model.onboardingStep == 2 {
+                VStack(alignment: .leading, spacing: 11) {
+                    Text("2. 设定大鹅的暴击烈度与声音")
+                        .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                    Text("先调成你最舒服的提醒方式，下面可以直接试放一发暴击感受下。")
+                        .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.62))
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("暴击烈度").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                            Picker("", selection: $model.alertIntensity) {
+                                ForEach(AlertIntensity.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }.pickerStyle(.segmented).labelsHidden()
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("提醒声音（仅耳机最防社死，独处可选允许外放）").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                            Picker("", selection: $model.audioPolicy) {
+                                ForEach(AudioPolicy.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }.pickerStyle(.segmented).labelsHidden()
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("检测灵敏度").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                            Picker("", selection: $model.sensitivity) {
+                                ForEach(Sensitivity.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }.pickerStyle(.segmented).labelsHidden()
+                        }
+                    }
+                    .padding(12)
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+
+                    Button(action: model.simulate) {
+                        Label("试放一发暴击看看效果", systemImage: "megaphone.fill")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(Color(red: 0.98, green: 0.42, blue: 0.32).opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(red: 0.98, green: 0.45, blue: 0.35).opacity(0.6), lineWidth: 1))
+                            .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.62))
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 11) {
+                    Text("3. 锁定你的标准坐姿")
+                        .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        if model.deskLayout == .sideDisplay {
+                            Label("外接大屏专属提示", systemImage: "display.2")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Color(red: 0.38, green: 0.85, blue: 1.0))
+                            Text("点下方「3 秒倒计时校准」后，请立刻把视线自然转回你平时看的外接主显示屏，腰背挺直保持不动——不要刻意扭头盯摄像头！")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.white.opacity(0.82))
+                        } else {
+                            Label("标准坐姿提示", systemImage: "target")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Color(red: 0.32, green: 0.92, blue: 0.62))
+                            Text("挺直坐好，双眼平视屏幕，确认左侧取景器能清楚框住你的脸（尽量让双肩也入画），然后点下方按钮锁定。")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.white.opacity(0.82))
+                        }
+                    }
+                    .padding(12)
+                    .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.10), lineWidth: 1))
+
+                    Button {
+                        model.startGuidedCalibration(delaySeconds: 3)
+                    } label: {
+                        HStack {
+                            Image(systemName: model.countdownSeconds > 0 ? "timer" : "scope")
+                            Text(model.countdownSeconds > 0
+                                 ? "准备就位：\(model.countdownSeconds) 秒后开始采样…"
+                                 : (model.calibrating ? "正在锁定标准坐姿…" : "开始 3 秒倒计时校准"))
+                            Spacer()
+                        }
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(.black.opacity(0.92))
+                        .padding(.horizontal, 14).padding(.vertical, 11)
+                        .background(
+                            LinearGradient(colors: [Color(red: 0.24, green: 0.90, blue: 0.56), Color(red: 0.16, green: 0.76, blue: 0.52)],
+                                           startPoint: .leading, endPoint: .trailing),
+                            in: RoundedRectangle(cornerRadius: 11)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.calibrating || model.countdownSeconds > 0)
+
+                    if model.baselineSnapshot != nil {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(red: 0.24, green: 0.90, blue: 0.56))
+                            Text("已锁定标准基准！左侧已亮出绿线与红线，可以随时开始。")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(Color(red: 0.45, green: 0.95, blue: 0.68))
+                        }
+                    }
+                    if !model.notice.isEmpty {
+                        Text(model.notice).font(.system(size: 11)).foregroundStyle(Color(red: 0.52, green: 0.88, blue: 1.0))
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            HStack {
+                if model.onboardingStep > 1 {
+                    Button("上一步") { model.onboardingStep -= 1 }
+                        .buttonStyle(.bordered)
+                } else {
+                    Button("跳过引导") { model.completeOnboarding() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                Spacer()
+                if model.onboardingStep < 3 {
+                    Button("下一步 →") { model.onboardingStep += 1 }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.20, green: 0.80, blue: 0.52))
+                } else {
+                    Button("完成设置，大鹅上岗 🦢") { model.completeOnboarding() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.20, green: 0.82, blue: 0.54))
+                }
+            }
+        }
+    }
+
+    private func layoutChoiceCard(layout: DeskLayout, icon: String, title: String, desc: String) -> some View {
+        let selected = model.deskLayout == layout
+        return Button {
+            model.deskLayout = layout
+        } label: {
+            HStack(alignment: .top, spacing: 11) {
+                Image(systemName: icon)
+                    .font(.system(size: 20))
+                    .foregroundStyle(selected ? Color(red: 0.26, green: 0.92, blue: 0.58) : .white.opacity(0.65))
+                    .frame(width: 28)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(title).font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                        Spacer()
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selected ? Color(red: 0.26, green: 0.92, blue: 0.58) : .white.opacity(0.3))
+                    }
+                    Text(desc).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? Color(red: 0.20, green: 0.85, blue: 0.54).opacity(0.12) : Color.white.opacity(0.045),
+                        in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Color(red: 0.26, green: 0.92, blue: 0.58).opacity(0.75) : Color.white.opacity(0.09), lineWidth: 1.4))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func mainGameConsole(s: GameSnapshot?, prog: (level: Int, current: Int, needed: Int)) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
                 // Hero Goose Card
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
                         ZStack {
                             Circle()
                                 .fill(statusColor.opacity(0.16))
-                                .frame(width: 70, height: 70)
+                                .frame(width: 66, height: 66)
                             Circle()
                                 .stroke(statusColor.opacity(0.55), lineWidth: 2)
-                                .frame(width: 70, height: 70)
+                                .frame(width: 66, height: 66)
                             let spriteKey = (model.state == .critical || model.simulated) ? "crit" : (model.state == .warning ? "warn" : "good")
                             if let img = Self.sprites[spriteKey] {
-                                Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 58, height: 58)
+                                Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 54, height: 54)
                             }
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Text("Lv.\(prog.level)")
-                                    .font(.system(size: 24, weight: .black, design: .rounded))
+                                    .font(.system(size: 23, weight: .black, design: .rounded))
                                     .foregroundStyle(.white)
                                 Text(rankTitle(for: prog.level))
                                     .font(.system(size: 10.5, weight: .bold))
@@ -529,7 +780,7 @@ struct MenuBarPopoverView: View {
                         .frame(height: 8)
                     }
                 }
-                .padding(13)
+                .padding(12)
                 .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.09), lineWidth: 1))
 
@@ -552,19 +803,27 @@ struct MenuBarPopoverView: View {
                     )
                 }
 
-                // Primary Game Action
-                Button(action: model.calibrate) {
+                // Primary Game Action (3s delayed calibration for side-display, instant for facing)
+                Button {
+                    if model.deskLayout == .sideDisplay {
+                        model.startGuidedCalibration(delaySeconds: 3)
+                    } else {
+                        model.calibrate()
+                    }
+                } label: {
                     HStack {
-                        Image(systemName: model.calibrating ? "scope" : "target")
-                        Text(model.calibrating ? "正在扫描标准眼线…" : "锁定标准坐姿")
+                        Image(systemName: model.countdownSeconds > 0 ? "timer" : (model.calibrating ? "scope" : "target"))
+                        Text(model.countdownSeconds > 0
+                             ? "请看主显示屏：\(model.countdownSeconds)s 后锁定…"
+                             : (model.calibrating ? "正在扫描标准坐姿…" : (model.deskLayout == .sideDisplay ? "3秒倒计时锁定大屏坐姿" : "锁定标准坐姿")))
                         Spacer()
                         Text("⌥⌘C").font(.system(size: 11, design: .monospaced)).opacity(0.85)
                     }
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(.black.opacity(0.9))
-                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .padding(.horizontal, 13).padding(.vertical, 10)
                     .background(
-                        LinearGradient(colors: model.calibrating
+                        LinearGradient(colors: (model.calibrating || model.countdownSeconds > 0)
                                        ? [Color(red: 0.98, green: 0.78, blue: 0.25), Color(red: 0.96, green: 0.62, blue: 0.18)]
                                        : [Color(red: 0.24, green: 0.90, blue: 0.56), Color(red: 0.16, green: 0.76, blue: 0.52)],
                                        startPoint: .leading, endPoint: .trailing),
@@ -572,7 +831,7 @@ struct MenuBarPopoverView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(model.calibrating)
+                .disabled(model.calibrating || model.countdownSeconds > 0)
 
                 // Quick action grid
                 HStack(spacing: 8) {
@@ -601,7 +860,14 @@ struct MenuBarPopoverView: View {
                 }
 
                 // Compact Settings Card
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text("工位模式").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                        Spacer()
+                        Picker("", selection: $model.deskLayout) {
+                            ForEach(DeskLayout.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                    }
                     HStack {
                         Text("暴击烈度").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                         Spacer()
@@ -629,36 +895,48 @@ struct MenuBarPopoverView: View {
                         .toggleStyle(.switch)
                         .controlSize(.small)
                 }
-                .padding(11)
+                .padding(10)
                 .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
 
                 Spacer(minLength: 0)
 
-                HStack {
+                HStack(spacing: 8) {
+                    Button {
+                        model.reopenOnboarding()
+                    } label: {
+                        Label("新手向导", systemImage: "sparkles")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
                     Button {
                         model.openPacks()
                     } label: {
-                        Label("自定义语音包", systemImage: "folder.fill")
-                            .font(.system(size: 11.5, weight: .medium))
+                        Label("语音包", systemImage: "folder.fill")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button {
+                        model.summonPetToCurrentScreen()
+                    } label: {
+                        Label("召鹅到此屏", systemImage: "location.fill")
+                            .font(.system(size: 11, weight: .medium))
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
 
                     Spacer()
 
-                    Button("退出应用") { NSApp.terminate(nil) }
+                    Button("退出") { NSApp.terminate(nil) }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.45))
                 }
             }
-            .frame(maxWidth: .infinity)
-        }
-        .padding(18)
-        .frame(width: 790, height: 604)
-        .background(Color(red: 0.06, green: 0.08, blue: 0.11))
-        .preferredColorScheme(.dark)
     }
 
     private var pauseHint: String {

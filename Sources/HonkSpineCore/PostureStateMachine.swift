@@ -19,17 +19,20 @@ public struct PostureStateMachine {
     }
 
     public mutating func step(at now: Double, metrics: PostureMetrics, baseline: CalibrationBaseline?,
-                              sensitivity: Sensitivity = .balanced, idleSeconds: Double) -> PostureUpdate {
+                              sensitivity: Sensitivity = .balanced, idleSeconds: Double,
+                              layout: DeskLayout = .facingCamera) -> PostureUpdate {
         if idleSeconds >= 120 { reset(); return PostureUpdate(.idlePaused) }
         geometry = nil
         if metrics.reliableFace, let ipd = metrics.ipd, ipd > 0, let baseline {
             ipds.append(ipd)
             ipds = Array(ipds.suffix(5))
-            geometry = CalibrationMath.evaluate(metrics, baseline: baseline, recentIPD: ipds, sensitivity: sensitivity)
+            geometry = CalibrationMath.evaluate(metrics, baseline: baseline, recentIPD: ipds,
+                                                sensitivity: sensitivity, layout: layout)
         } else {
             ipds.removeAll()
             if metrics.reliableFace, let baseline {
-                geometry = CalibrationMath.evaluate(metrics, baseline: baseline, recentIPD: [], sensitivity: sensitivity)
+                geometry = CalibrationMath.evaluate(metrics, baseline: baseline, recentIPD: [],
+                                                    sensitivity: sensitivity, layout: layout)
             }
         }
         if !metrics.reliableFace || (geometry?.zoom ?? 1) < 0.55 {
@@ -41,7 +44,7 @@ public struct PostureStateMachine {
         }
         missingSince = nil
         guard let g = geometry else { endEpisode(); return PostureUpdate(.uncalibrated) }
-        if g.yaw > 24 {
+        if g.yaw > layout.yawToleranceDeg {
             endEpisode()
             sideSince = sideSince ?? now
             return PostureUpdate(now - (sideSince ?? now) >= 120 ? .offAxisPaused : .lookingAway)

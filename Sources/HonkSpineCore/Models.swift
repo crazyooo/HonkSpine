@@ -27,16 +27,40 @@ public struct PostureMetrics {
     public var reliableFace: Bool { confidence >= 0.5 && faceHeight > 0 }
     public var calibratable: Bool { reliableFace && (ipd ?? 0) > 0 && eyeCenterY != nil }
     public var hasBodyPose: Bool { shoulderMidY != nil && (shoulderWidth ?? 0) > 0.05 }
+    public func isCalibratable(for layout: DeskLayout) -> Bool {
+        switch layout {
+        case .facingCamera: return calibratable
+        case .sideDisplay: return reliableFace
+        }
+    }
+}
+
+public enum DeskLayout: String, CaseIterable, Codable {
+    case facingCamera, sideDisplay
+    public var label: String {
+        switch self {
+        case .facingCamera: return "正对镜头"
+        case .sideDisplay: return "外接大屏"
+        }
+    }
+    public var yawToleranceDeg: Double {
+        switch self {
+        case .facingCamera: return 24
+        case .sideDisplay: return 36
+        }
+    }
 }
 
 public struct CalibrationBaseline: Codable, Equatable {
     public let eyeCenterY, ipd, faceMidY, faceHeight, rollDeg, yawDeg: Double
     public let shoulderMidY: Double?, shoulderWidth: Double?, shoulderTiltDeg: Double?, neckLength: Double?
+    public let faceOnly: Bool?
 
     public init(eyeCenterY: Double, ipd: Double, faceMidY: Double, faceHeight: Double,
                 rollDeg: Double, yawDeg: Double,
                 shoulderMidY: Double? = nil, shoulderWidth: Double? = nil,
-                shoulderTiltDeg: Double? = nil, neckLength: Double? = nil) {
+                shoulderTiltDeg: Double? = nil, neckLength: Double? = nil,
+                faceOnly: Bool? = nil) {
         self.eyeCenterY = eyeCenterY
         self.ipd = ipd
         self.faceMidY = faceMidY
@@ -47,6 +71,7 @@ public struct CalibrationBaseline: Codable, Equatable {
         self.shoulderWidth = shoulderWidth
         self.shoulderTiltDeg = shoulderTiltDeg
         self.neckLength = neckLength
+        self.faceOnly = faceOnly
     }
 }
 

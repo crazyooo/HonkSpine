@@ -66,6 +66,32 @@ struct HonkSpineCoreTests {
         #expect(!gFallback.bodyPoseActive)
         #expect(gFallback.deviation < 1)
     }
+    @Test func testSideDisplayCalibrationAndWideYawTolerance() {
+        // Side-facing user looking at external display: far eye occluded (eyeCenterY/ipd nil), yaw = -32 deg
+        let sideBaseFrame = PostureMetrics(
+            eyeCenterY: nil, ipd: nil, faceMidY: 0.62, faceHeight: 0.28,
+            rollDeg: 1, yawDeg: -32, confidence: 0.9, lumaMean: 110
+        )
+        #expect(CalibrationMath.baseline([sideBaseFrame], layout: .facingCamera) == nil)
+        let sideBase = CalibrationMath.baseline([sideBaseFrame], layout: .sideDisplay)!
+        #expect(sideBase.faceOnly == true)
+
+        var machine = PostureStateMachine()
+        // Scanning across wide external display (yaw delta 32 deg <= 36 deg tolerance) stays GOOD
+        let scanFrame = PostureMetrics(
+            eyeCenterY: nil, ipd: nil, faceMidY: 0.62, faceHeight: 0.28,
+            rollDeg: 1, yawDeg: 0, confidence: 0.9, lumaMean: 110
+        )
+        #expect(machine.step(at: 0, metrics: scanFrame, baseline: sideBase, idleSeconds: 0, layout: .sideDisplay).state == .good)
+
+        // Slouching downward while looking at external display still triggers grace/warning
+        let slouchedSide = PostureMetrics(
+            eyeCenterY: nil, ipd: nil, faceMidY: 0.36, faceHeight: 0.28,
+            rollDeg: 1, yawDeg: -30, confidence: 0.9, lumaMean: 110
+        )
+        #expect(machine.step(at: 1, metrics: slouchedSide, baseline: sideBase, idleSeconds: 0, layout: .sideDisplay).state == .grace)
+        #expect(machine.geometry!.reason == .slouch)
+    }
     @Test func testReflectionUsesFaceRectangleAndDisablesForward() {
         var machine = PostureStateMachine()
         for (index, ipd) in [0.10, 0.13, 0.10, 0.13, 0.14].enumerated() {

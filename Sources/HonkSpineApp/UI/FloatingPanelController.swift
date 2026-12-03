@@ -77,7 +77,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
     init(model: AppCoordinator) {
         self.model = model
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 790, height: 604),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 790, height: 616),
                               styleMask: [.titled, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
         window.title = "大鹅督察 · 脊柱指挥台"
@@ -108,6 +108,18 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         pet.delegate = self
     }
     func showPet() { pet.orderFrontRegardless() }
+    func movePetToControlScreen() {
+        let targetScreen = control.screen ?? activeMouseScreen() ?? NSScreen.main
+        guard let visible = targetScreen?.visibleFrame else { return }
+        let p = NSPoint(x: visible.maxX - pet.frame.width - 24, y: visible.minY + 24)
+        pet.setFrameOrigin(p)
+        UserDefaults.standard.set(NSStringFromPoint(p), forKey: "petOrigin")
+        pet.orderFrontRegardless()
+    }
+    private func activeMouseScreen() -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+    }
     func showControlPanel() {
         if !placedControlOnce {
             placeControlPanel()
@@ -138,7 +150,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private func placeControlPanel() {
         let bounds = (pet.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let width: CGFloat = min(790, bounds.width - 40)
-        let height: CGFloat = min(604, bounds.height - 40)
+        let height: CGFloat = min(616, bounds.height - 40)
         let x = bounds.midX - width / 2
         let y = bounds.midY - height / 2
         control.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
@@ -168,7 +180,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         triggerHapticBurst()
         switch intensity {
         case .fullscreen:
-            let screenFrame = (NSScreen.main ?? pet.screen ?? NSScreen.screens.first)?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            let targetScreen = activeMouseScreen() ?? control.screen ?? NSScreen.main ?? pet.screen ?? NSScreen.screens.first
+            let screenFrame = targetScreen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             fullScreenAlert.setFrame(screenFrame, display: true)
             fullScreenAlert.orderFrontRegardless()
         case .corner:
