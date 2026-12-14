@@ -21,6 +21,8 @@ versions = {
     "package lock": lock["packages"][""]["version"],
     "macOS": plistlib.loads(plist.encode())["CFBundleShortVersionString"],
     "download links": re.search(r"const version = '([^']+)';", read("server/web/main.js"))[1],
+    "website CSS": re.search(r'/styles\.css\?v=([\d.]+)"', read("server/web/index.html"))[1],
+    "website JS": re.search(r'/main\.js\?v=([\d.]+)"', read("server/web/index.html"))[1],
 }
 if len(sys.argv) > 1:
     versions["release"] = sys.argv[1].removeprefix("v")

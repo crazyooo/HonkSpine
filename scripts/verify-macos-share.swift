@@ -34,8 +34,51 @@ struct VerifyMacShare {
             try verify(.daily(card), name: "report-\(xp)", mascot: mascot)
         }
         try await verifyViews(room)
+        try verifyWorkstations()
         verifyMigration()
         try await verifyLobby(args.map { "http://127.0.0.1:\($0)" })
+    }
+
+    @MainActor static func verifyWorkstations() throws {
+        let root = URL(fileURLWithPath: ".build/share-check/" + UUID().uuidString, isDirectory: true)
+        let prefs = VolatilePreferences()
+        prefs.set("muted", forKey: "audio")
+        let model = AppCoordinator(defaults: prefs, dataRoot: root)
+        precondition(model.closed && !model.cameraRunning && model.page == .desk)
+        func frame(_ y: Double) -> CalibrationBaseline {
+            CalibrationMath.baseline([PostureMetrics(eyeCenterY: y, ipd: 0.1, faceMidY: y - 0.1,
+                                                    faceHeight: 0.35, rollDeg: 0, yawDeg: 0)])!
+        }
+        let first = frame(0.61), front = frame(0.64), second = frame(0.74)
+        model.chooseLayout(.facingCamera)
+        model.applyCalibration(first, target: .front)
+        model.draftSceneName = "书房"
+        model.saveDraftSceneAndComplete()
+        precondition(model.scenes.count == 1 && model.baselineSnapshot == first)
+        model.reopenOnboarding(newScene: true)
+        model.chooseLayout(.sideDisplay)
+        model.applyCalibration(front, target: .front)
+        model.saveDraftSceneAndComplete()
+        precondition(model.scenes.count == 1 && model.baselineSnapshot == first && !model.onboardingCompleted)
+        model.applyCalibration(second, target: .work)
+        model.skipOnboarding()
+        precondition(model.deskLayout == .facingCamera && model.baselineSnapshot == first)
+        precondition(model.draftWorkBaseline == nil && model.scenes.count == 1)
+        model.reopenOnboarding(newScene: true)
+        model.chooseLayout(.sideDisplay)
+        model.applyCalibration(front, target: .front)
+        model.applyCalibration(second, target: .work)
+        model.draftSceneName = "书房"
+        model.saveDraftSceneAndComplete()
+        precondition(model.scenes.count == 1 && !model.onboardingCompleted)
+        model.draftSceneName = "外接屏"
+        model.saveDraftSceneAndComplete()
+        precondition(model.scenes.count == 2)
+        prefs.set(false, forKey: "closed")
+        let restored = AppCoordinator(defaults: prefs, dataRoot: root)
+        precondition(restored.activeSceneID == model.scenes.last?.id && restored.baselineSnapshot == second)
+        precondition(restored.frontBaselineSnapshot == front && !restored.closed && !restored.cameraRunning)
+        print("✓ workstation drafts, cancel, duplicate names, active selection across restart and camera preference")
     }
 
     @MainActor static func verifyMigration() {
@@ -116,8 +159,65 @@ struct VerifyMacShare {
         try seed.save()
         let model = AppCoordinator(defaults: prefs, dataRoot: root)
         precondition(!model.cameraRunning && model.closed && !model.lobby.enabled)
+        for step in 1...3 {
+            model.onboardingStep = step
+            try await capture(MenuBarPopoverView(model: model).frame(width: 960, height: 704), name: "setup-\(step)")
+        }
         model.onboardingCompleted = true
-        try await capture(MenuBarPopoverView(model: model), name: "dashboard")
+        model.page = .today
+        try await capture(MenuBarPopoverView(model: model).frame(width: 960, height: 704), name: "dashboard")
+        try await capture(MenuBarPopoverView(model: model).frame(width: 716, height: 590), name: "compact")
+        for page in [ConsolePage.ranking, .desk, .settings] {
+            model.page = page
+            try await capture(MenuBarPopoverView(model: model).frame(width: 960, height: 704), name: "\(page)")
+        }
+        let beforeXP = model.snapshot?.totalXP
+        let beforeSound = model.audioPolicy
+        model.simulate()
+        let began = model.previewStarted
+        model.simulate()
+        model.bribeGoose()
+        model.correct()
+        model.truceFromReminder()
+        precondition(model.simulated && model.reminderVisible && model.previewStarted == began)
+        precondition(model.audioPolicy == beforeSound && model.shakenAt == .distantPast && model.subtitle.isEmpty)
+        precondition(model.snapshot?.totalXP == beforeXP && model.truceUntil == nil && !model.calibrating)
+        precondition(!model.cameraRunning && model.closed && !model.lobby.enabled && model.page == .settings)
+        try await capture(FullScreenCritiqueView(model: model).frame(width: 920, height: 600), name: "preview")
+        try await capture(CritiqueToastView(model: model), name: "corner-preview")
+        model.dismissToast()
+        precondition(!model.simulated && !model.reminderVisible)
+        print("✓ preview isolation · no camera, sound, calibration, XP or truce")
+        model.audioPolicy = .muted
+        model.simulate()
+        let activePreview = model.previewStarted
+        model.apply(PostureUpdate(.warning))
+        model.apply(PostureUpdate(.good, .perfectParry))
+        model.apply(PostureUpdate(.good, .recovered))
+        precondition(model.reminderVisible && model.simulated && model.previewStarted == activePreview)
+        model.showCrit(.forward, demo: false)
+        model.simulate()
+        precondition(model.reason == .forward && !model.simulated && model.reminderVisible)
+        try await capture(FullScreenCritiqueView(model: model).frame(width: 920, height: 600), name: "reminder")
+        try await capture(CritiqueToastView(model: model), name: "corner")
+        model.correct()
+        precondition(model.page == .desk && !model.calibrating && model.countdownSeconds == 0)
+        precondition(!model.reminderVisible && model.notice.contains("坐直后"))
+        model.showCrit(.forward, demo: false)
+        model.bribeGoose()
+        precondition(model.confirmingBreak && model.snapshot?.totalXP == beforeXP)
+        try await capture(CritiqueToastView(model: model), name: "corner-confirm")
+        model.cancelBreakPurchase()
+        precondition(!model.confirmingBreak && model.snapshot?.totalXP == beforeXP)
+        model.bribeGoose()
+        model.showCrit(.unevenShoulders, demo: false)
+        precondition(!model.confirmingBreak)
+        model.bribeGoose()
+        model.bribeGoose()
+        model.bribeGoose()
+        precondition(!model.reminderVisible && model.snapshot?.totalXP == (beforeXP ?? 0) - 10)
+        precondition(model.truceUntil != nil && !model.cameraRunning)
+        print("✓ real reminder priority · explicit purchase and exactly one charge")
         let lobby = model.lobby
         try await capture(FriendsSheet(lobby: lobby, showInvitation: { _ in }), name: "new-room")
         lobby.input = room.link
@@ -135,7 +235,7 @@ struct VerifyMacShare {
         let view = NSHostingView(rootView: content.background(Color(red: 0.08, green: 0.10, blue: 0.12)))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize),
                               styleMask: .borderless, backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: .aqua)
         window.isReleasedWhenClosed = false
         window.contentView = view
         window.layoutIfNeeded()

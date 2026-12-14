@@ -116,24 +116,23 @@ private final class FullScreenAlertHost: NSHostingView<FullScreenCritiqueView> {
 }
 final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let pet = PetPanel(size: NSSize(width: 210, height: 164))
-    private let toast = ToastPanel(size: NSSize(width: 286, height: 138))
+    private let toast = ToastPanel(size: NSSize(width: 408, height: 248))
     private var fullScreenAlerts: [FullScreenAlertPanel] = []
     private let control: NSWindow
     private weak var model: AppCoordinator?
     private var placedControlOnce = false
-    private var hapticTimer: Timer?
-    private var hapticCount = 0
     private var previousFrontApp: NSRunningApplication?
 
     init(model: AppCoordinator) {
         self.model = model
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 810, height: 664),
-                              styleMask: [.titled, .closable, .miniaturizable],
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 704),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = "大鹅督察 · 脊柱指挥台"
+        window.title = "HonkSpine · 大鹅指挥台"
         window.titlebarAppearsTransparent = true
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.08, blue: 0.11, alpha: 1)
+        window.appearance = NSAppearance(named: .aqua)
+        window.backgroundColor = NSColor(GooseInk.paper)
+        window.contentMinSize = NSSize(width: 716, height: 480)
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.collectionBehavior = [.moveToActiveSpace]
@@ -175,7 +174,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             self?.model?.startStretchGame()
         })
         menu.addItem(makeItem("💖 摸摸大鹅") { [weak self] in self?.model?.petLoveReaction() })
-        menu.addItem(makeItem("📣 试听暴击") { [weak self] in self?.model?.simulate() })
+        menu.addItem(makeItem("预览提醒（静音）") { [weak self] in self?.model?.simulate() })
         menu.addItem(.separator())
         menu.addItem(makeItem(model?.truceUntil == nil ? "☕ 休战 30 分钟" : "▶️ 恢复巡逻") { [weak self] in self?.model?.toggleTruce() })
         menu.addItem(makeItem(model?.closed == true ? "👀 睁眼开摄像头" : "🙈 闭眼灭绿灯") { [weak self] in self?.model?.toggleEyes() })
@@ -236,8 +235,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
     private func placeControlPanel() {
         let bounds = (pet.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let width: CGFloat = min(810, bounds.width - 40)
-        let height: CGFloat = min(664, bounds.height - 40)
+        let width: CGFloat = min(960, bounds.width - 24)
+        let height: CGFloat = min(735, bounds.height - 24)
         let x = bounds.midX - width / 2
         let y = bounds.midY - height / 2
         control.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
@@ -249,31 +248,20 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let y = above + toast.frame.height <= bounds.maxY ? above : max(bounds.minY, pet.frame.minY - toast.frame.height)
         toast.setFrameOrigin(NSPoint(x: x, y: y))
     }
-    private func triggerHapticBurst() {
-        hapticTimer?.invalidate()
-        hapticCount = 0
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        let timer = Timer(timeInterval: 0.14, repeats: true) { [weak self] t in
-            guard let self else { t.invalidate(); return }
-            self.hapticCount += 1
-            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-            if self.hapticCount >= 7 { t.invalidate(); self.hapticTimer = nil }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        hapticTimer = timer
-    }
     func showCritique(intensity: AlertIntensity) {
         hideCritique()
-        triggerHapticBurst()
+        guard let model else { return }
+        if !model.simulated && intensity == .fullscreen {
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        }
         switch intensity {
         case .fullscreen:
-            guard let model else { return }
             let front = NSWorkspace.shared.frontmostApplication
             if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
                 previousFrontApp = front
             }
             let activeScreen = activeMouseScreen() ?? control.screen ?? NSScreen.main ?? pet.screen ?? NSScreen.screens.first
-            let screens = NSScreen.screens.isEmpty ? [activeScreen].compactMap { $0 } : NSScreen.screens
+            let screens = model.simulated || NSScreen.screens.isEmpty ? [activeScreen].compactMap { $0 } : NSScreen.screens
             var keyPanel: FullScreenAlertPanel?
             for screen in screens {
                 let panel = FullScreenAlertPanel()
@@ -294,8 +282,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         }
     }
     func hideCritique() {
-        hapticTimer?.invalidate()
-        hapticTimer = nil
         let hadFullScreen = !fullScreenAlerts.isEmpty
         toast.orderOut(nil)
         for panel in fullScreenAlerts { panel.orderOut(nil) }

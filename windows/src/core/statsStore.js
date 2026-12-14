@@ -177,6 +177,24 @@ export class StatsStore {
   get balance() {
     return Math.max(0, this.data.totalXP - this.data.spentXP);
   }
+  // These one-off rewards and purchases are committed synchronously. A failed
+  // write leaves the live ledger, cached rows, streak and cooldown untouched.
+  commit(change, persist) {
+    const next = new StatsStore(structuredClone(this.data));
+    if (!change(next)) return false;
+    persist(next.data);
+    this.data = next.data;
+    this.hour = undefined;
+    this.windows = undefined;
+    return true;
+  }
+  buyQuietBreak(at, persist) {
+    return this.commit((next) => {
+      if (!next.spendXP(10, at)) return false;
+      next.data.bribeUntil = at.getTime() + 300000;
+      return true;
+    }, persist);
+  }
   spendXP(cost, at = new Date()) {
     if (!Number.isSafeInteger(cost) || cost <= 0 || cost > this.balance)
       return false;

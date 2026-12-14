@@ -43,6 +43,7 @@ import {
 } from '../core/sharing.js';
 import { exportImage, preparePacket } from './shareActions.js';
 import { isolatedProfile, runSmoke } from './smoke.js';
+import { ReminderSession } from '../core/reminders.js';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -97,16 +98,31 @@ let history = [],
   awaySleep = false;
 let seenIdle = 0,
   dirty = false,
-  alertActive = false,
   calibrationVersion = 0,
   onlineError = '',
   latest = null;
-function saveStats() {
-  write('stats.json', stats.data);
+const reminders = new ReminderSession(ui, broadcast);
+let saveWarning = false;
+function saveStats(data = stats.data) {
+  write('stats.json', data);
   dirty = false;
+  saveWarning = false;
+}
+function flushStats() {
+  if (!dirty) return;
+  try {
+    saveStats();
+  } catch {
+    if (!saveWarning) effect('notice', '成绩暂时只能保留在内存里，请检查磁盘空间。大鹅会继续尝试保存。');
+    saveWarning = true;
+  }
 }
 function saveSettings() {
-  write('settings.json', settings);
+  try {
+    write('settings.json', settings);
+  } catch {
+    effect('notice', '设置已生效，但重启后可能恢复之前的设置。请检查磁盘空间。');
+  }
 }
 function onlineProfile(value) {
   return {
@@ -159,14 +175,20 @@ function snapshot(at = new Date()) {
     visible: ui.dashboard?.isVisible() ?? true,
     streak: Math.floor(stats.streak),
     recovery: machine.recovery,
+    reminder: reminders.current,
     metrics,
     caption,
     calStatus,
     sceneId: scenes.activeId,
     sceneNames: scenes.scenes.map(({ id, name }) => ({ id, name })),
-    ref: selectView(draft.views, latest) ?? draft.views[0] ?? null,
+    ref: selectView(scenes.active?.views ?? [], latest) ?? scenes.active?.views[0] ?? null,
+    draftId: draft.id,
+    canDiscard: draft.id !== scenes.activeId || draft.changed || !!draft.upright || draft.side,
     editingSide: draft.side,
     collected: !!collect,
+    hasUpright: !!draft.upright,
+    viewCount: draft.views.length,
+    hasFace: !!latest,
     calibrationVersion,
     exercise: exercise?.label || '',
     level: levelFor(stats.data.totalXP),
@@ -189,8 +211,7 @@ function broadcast() {
   if (settings && draft) ui.update(snapshot());
 }
 function dismiss() {
-  alertActive = false;
-  ui.closeAlerts();
+  reminders.close();
 }
 function resetObservation() {
   machine.reset();
@@ -205,16 +226,12 @@ function resetObservation() {
   }
   dismiss();
 }
-function loadDraft() {
-  draft = {
-    views: structuredClone(scenes.active?.views || []),
-    upright: null,
-    side: false,
-  };
+function loadDraft(create = false, reset = true) {
+  draft = scenes.draft(create);
   collect = null;
   calStatus = '';
   calibrationVersion++;
-  resetObservation();
+  if (reset) resetObservation();
 }
 function effect(type, text, voice) {
   ui.send(ui.pet, 'effect', { type, text });
@@ -252,8 +269,9 @@ function observe(frame) {
         } else {
           const view = calibrate(draft.upright, value);
           draft.views[draft.side ? 1 : 0] = view;
+          draft.changed = true;
           draft.upright = null;
-          calStatus = '校准完成，填写名称后保存工位。';
+          calStatus = '采集完成，点「保存工位」后生效。';
         }
       } catch (e) {
         calStatus = e.message;
@@ -263,6 +281,8 @@ function observe(frame) {
       collect = null;
       calStatus = '未能稳定识别面部，请重试。';
     }
+    broadcast();
+    return;
   }
   if (exercise) {
     const res = frame
@@ -272,20 +292,29 @@ function observe(frame) {
         : { status: 'active' };
     if (res.status === 'timeout') exercise = null;
     else if (res.status === 'complete') {
-      const award = stats.claimStretchReward(at);
-      saveStats();
       exercise = null;
+      let award;
+      try {
+        award = stats.commit((next) => next.claimStretchReward(at), saveStats);
+      } catch {
+        effect('notice', '舒展完成，奖励未能保存。请检查磁盘空间。');
+        broadcast();
+        return;
+      }
       effect(
         'praise',
         award ? '15 秒颈椎操完成，获得 100 XP！' : '颈椎操完成，30 分钟奖励冷却中'
       );
     }
+    // Deliberate head turns must not trigger a reminder or earn posture XP.
+    broadcast();
+    return;
   }
   if (frame) {
     history.push(frame.ipd);
     history = history.slice(-5);
   } else history = [];
-  const view = selectView(draft.views, frame);
+  const view = selectView(scenes.active?.views ?? [], frame);
   metrics = evaluate(view, frame, history);
   const result = machine.step(clock, metrics, {
     present: !!frame,
@@ -313,11 +342,7 @@ function observe(frame) {
     stats.event(result.event, at);
     dirty = true;
     if (result.event === 'crit' && (stats.data.bribeUntil || 0) <= Date.now()) {
-      alertActive = true;
-      ui.showAlerts(settings.corner, () => {
-        alertActive = false;
-        broadcast();
-      });
+      reminders.show(settings.corner, metrics?.reasons[0] || '塌腰');
       try {
         sound('crit', 'crit');
       } catch {}
@@ -328,18 +353,18 @@ function observe(frame) {
       } catch {}
     }
   }
-  if (alertActive && !['warning', 'crit', 'grace'].includes(machine.phase))
+  if (reminders.current && !reminders.current.preview && !['warning', 'crit', 'grace'].includes(machine.phase))
     dismiss();
   broadcast();
 }
-function toggleEyes() {
-  if (awaySleep) {
-    awaySleep = false;
-    settings.eyes = true;
-  } else settings.eyes = !settings.eyes;
+function setEyes(enabled) {
+  // The off button must still mean off when the user has just left the frame.
+  // Stop capturing immediately, even when the preferences file isn't writable.
+  settings.eyes = enabled;
+  awaySleep = false;
   resetObservation();
-  saveSettings();
   broadcast();
+  saveSettings();
 }
 function pause() {
   settings.pauseUntil = held() ? 0 : Date.now() + 1800000;
@@ -348,9 +373,10 @@ function pause() {
   broadcast();
 }
 function menu() {
+  const closeCamera = settings.eyes;
   return Menu.buildFromTemplate([
     { label: '打开指挥台', click: ui.showDashboard },
-    { label: cameraAllowed() ? '大鹅闭眼' : '开启摄像头', click: toggleEyes },
+    { label: closeCamera ? '关闭摄像头' : '开启摄像头', click: () => setEyes(!closeCamera) },
     { label: held() ? '结束休战' : '休战 30 分钟', click: pause },
     { type: 'separator' },
     { label: '退出 HonkSpine', click: () => app.quit() },
@@ -399,12 +425,25 @@ async function action(sender, name, value) {
     return;
   }
   if (ui.isAlert(sender)) {
-    if (!alertActive) return;
-    if (name === 'straight') return '请保持标准坐姿 2 秒，大鹅会自动解除警报。';
+    if (!reminders.accepts(name)) return;
+    if (name === 'confirmBreak' || name === 'cancelBreak') {
+      reminders.confirmBreak(name === 'confirmBreak' && stats.balance >= 10);
+      return;
+    }
+    if (name === 'calibrate') {
+      dismiss();
+      ui.showDashboard();
+      ui.send(ui.dashboard, 'effect', { type: 'calibrate' });
+      broadcast();
+      return;
+    }
     if (name === 'bribe') {
-      if (!stats.spendXP(10)) return '可用 XP 不足 10。';
-      stats.data.bribeUntil = Date.now() + 300000;
-      saveStats();
+      reminders.confirmBreak(false);
+      try {
+        if (!stats.buyQuietBreak(new Date(), saveStats)) return '可用 XP 不足 10。';
+      } catch {
+        return '积分没能保存，已取消扣分。';
+      }
     } else if (name === 'truce') {
       pause();
       return;
@@ -415,18 +454,28 @@ async function action(sender, name, value) {
   }
   if (sender !== ui.dashboard.webContents) throw Error('窗口无权操作。');
   switch (name) {
-    case 'eyes':
-      toggleEyes();
+    case 'preview':
+      if (!reminders.show(settings.corner, '塌腰', true))
+        throw Error('已有提醒打开，请先关闭它。');
       break;
+    case 'closeCamera':
+      return setEyes(false);
+    case 'openCamera':
+      return setEyes(true);
     case 'pause':
       pause();
       break;
     case 'scene':
-      scenes.select(value);
-      write('scenes.json', scenes);
-      loadDraft();
+      if (collect || exercise) throw Error('请先结束采集或舒展。');
+      if (value) scenes.commit((next) => next.select(value), (next) => write('scenes.json', next));
+      loadDraft(!value, !!value);
+      break;
+    case 'discardScene':
+      if (collect || exercise) throw Error('请先结束采集或舒展。');
+      loadDraft(false, false);
       break;
     case 'side':
+      if (collect || draft.upright) throw Error('请先完成当前采集。');
       if (!draft.views[0]) throw Error('请先完成第一组校准。');
       draft.side = true;
       draft.upright = null;
@@ -434,22 +483,34 @@ async function action(sender, name, value) {
       break;
     case 'upright':
     case 'slouch':
+      if (collect) throw Error('正在采集，请稍候。');
+      if (exercise) throw Error('请先结束舒展。');
       if (!cameraAllowed()) throw Error('请先开启摄像头并结束休战。');
       if (name === 'slouch' && !draft.upright)
         throw Error('请先采集标准坐姿。');
+      resetObservation();
       collect = { kind: name, frames: [], start: nowSec() };
       calStatus = '采集中，请保持姿势约 2 秒。';
       break;
     case 'saveScene':
-      if (collect || draft.upright) throw Error('请完成两步采集后再保存。');
-      scenes.save({ id: scenes.activeId, name: value, views: draft.views });
-      write('scenes.json', scenes);
+      if (collect || draft.upright || exercise) throw Error('请完成采集或舒展后再保存。');
+      scenes.commit((next) => next.save({ id: draft.id, name: value, views: draft.views }),
+        (next) => write('scenes.json', next));
       loadDraft();
       calStatus = '工位已保存。';
       break;
     case 'exercise':
+      if (exercise) {
+        exercise = null;
+        break;
+      }
+      if (collect) throw Error('等工位采集结束再开始吧。');
       if (!latest || !cameraAllowed()) throw Error('请面向摄像头后再开始。');
-      exercise = new StretchExercise(latest.yaw, nowSec());
+      {
+        const center = latest.yaw;
+        resetObservation();
+        exercise = new StretchExercise(center, nowSec());
+      }
       break;
     case 'voices':
       await shell.openPath(voices.directory);
@@ -606,7 +667,7 @@ async function start() {
   session.defaultSession.setPermissionRequestHandler(
     (wc, permission, callback, details) => {
       callback(
-        permission === 'media' &&
+        !smokeProfile && permission === 'media' &&
           wc === ui.dashboard?.webContents &&
           wc.getURL() === dashURL &&
           cameraAllowed() &&
@@ -617,7 +678,7 @@ async function start() {
   );
   session.defaultSession.setPermissionCheckHandler(
     (wc, permission, origin, details) =>
-      permission === 'media' &&
+      !smokeProfile && permission === 'media' &&
       wc === ui.dashboard?.webContents &&
       wc.getURL() === dashURL &&
       cameraAllowed() &&
@@ -630,11 +691,7 @@ async function start() {
   ipcMain.handle('action', (event, name, value) =>
     action(event.sender, name, value)
   );
-  ui.initWindows(settings.petPosition, broadcast);
-  if (smokeProfile) {
-    await runSmoke(smokeProfile, ui.dashboard, ui.pet);
-    return;
-  }
+  ui.initWindows(settings.petPosition, broadcast, !!smokeProfile);
   const unpackedIcon = path.join(
     root.replace(/app\.asar$/, 'app.asar.unpacked'),
     'assets',
@@ -645,12 +702,24 @@ async function start() {
     : path.join(root, 'assets', 'icon.png');
   tray = new Tray(trayIconPath);
   tray.setToolTip('HonkSpine · 大鹅指挥台');
+  if (smokeProfile) {
+    await runSmoke(smokeProfile, ui.dashboard, ui.pet, {
+      reminders, stats, machine, broadcast, tray,
+      subtitle(text) { caption = text; },
+      enterAwaySleep() {
+        settings.eyes = true;
+        awaySleep = true;
+        broadcast();
+      },
+    });
+    return;
+  }
   tray.on('click', ui.toggleDashboard);
   tray.on('right-click', () => tray.popUpContextMenu(menu()));
   for (const [key, fn] of [
     ['C', ui.toggleDashboard],
     ['P', pause],
-    ['E', toggleEyes],
+    ['E', () => setEyes(!settings.eyes)],
   ])
     globalShortcut.register('Control+Alt+' + key, fn);
   for (const event of ['lock-screen', 'unlock-screen', 'suspend', 'resume'])
@@ -688,9 +757,7 @@ async function start() {
     }
     broadcast();
   }, 1000);
-  setInterval(() => {
-    if (dirty) saveStats();
-  }, 5000);
+  setInterval(flushStats, 5000);
   setInterval(heartbeat, 40000);
   void heartbeat();
 }
@@ -704,9 +771,17 @@ else {
       if (invite) ui.send(ui.dashboard, 'effect', { type: 'invitation' });
     }
   });
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    flushStats();
+    if (dirty && dialog.showMessageBoxSync({
+      type: 'warning', message: '部分成绩还没保存',
+      detail: '现在退出会丢失尚未保存的进度。可以先检查磁盘空间，再试一次。',
+      buttons: ['先不退出', '仍然退出'], defaultId: 0, cancelId: 0,
+    }) === 0) {
+      event.preventDefault();
+      return;
+    }
     ui.allowQuit();
-    if (dirty) saveStats();
   });
   app.on('will-quit', () => globalShortcut.unregisterAll());
   app

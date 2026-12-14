@@ -61,21 +61,6 @@ h2,
 p {
   margin: 0;
 }
-.buttons {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.alertCard small {
-  letter-spacing: 0.19em;
-  font-size: 10px;
-  font-weight: 700;
-}
-.alertCard p, .alertCard output {
-  color: #b0c1be;
-  line-height: 1.5;
-  margin: 8px 0;
-}
 progress {
   width: 100%;
   accent-color: var(--mint);
@@ -148,57 +133,6 @@ html:has(.pet),
 }
 .smiling #bubble {
   color: #ff99bb;
-}
-.alert {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  background: #3c1019;
-  animation: pulse 2s ease-in-out infinite;
-}
-.alertCard {
-  border: 1px solid var(--red);
-  border-radius: 14px;
-  padding: clamp(16px, 4vw, 48px);
-  max-width: 600px;
-  background: #210f17;
-  animation: shake 0.14s linear 8 alternate;
-}
-.alertCard h1 {
-  font-size: clamp(22px, 4vw, 56px);
-  margin: 10px 0;
-}
-.alertCard small {
-  color: #ffa5a5;
-}
-.alertCard progress {
-  display: block;
-  accent-color: var(--gold);
-  height: 14px;
-  margin: 5px 0 12px;
-}
-.buttons {
-  flex-wrap: wrap;
-}
-.buttons button:first-child {
-  background: var(--mint);
-  color: #07170d;
-}
-.corner .alertCard {
-  border: 0;
-  padding: 13px;
-}
-.corner .alertCard h1 {
-  font-size: 20px;
-  margin: 4px 0;
-}
-.corner button {
-  font-size: 12px;
-}
-@keyframes pulse {
-  50% {
-    background: #691f2a;
-  }
 }
 @keyframes shake {
   from {

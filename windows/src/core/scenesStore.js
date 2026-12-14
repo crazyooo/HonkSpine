@@ -6,6 +6,24 @@ export class ScenesStore {
   get active() {
     return this.scenes.find((s) => s.id === this.activeId);
   }
+  draft(create = false) {
+    const source = create ? null : this.active;
+    return {
+      id: source?.id ?? null,
+      views: structuredClone(source?.views ?? []),
+      side: false,
+      upright: null,
+      changed: false,
+    };
+  }
+  // Publish the new selection/baseline in memory only after the write succeeds.
+  commit(change, persist) {
+    const next = new ScenesStore(structuredClone(this));
+    change(next);
+    persist(next);
+    this.scenes = next.scenes;
+    this.activeId = next.activeId;
+  }
   save({ id = null, name, views }) {
     const title = String(name ?? '').trim();
     if (!title || title.length > 32 || !views?.length || views.length > 2)

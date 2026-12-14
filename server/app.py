@@ -39,6 +39,7 @@ ASSETS = {
     **{f"{name}.js": "text/javascript; charset=utf-8"
        for name in ("main", "game", "share", "poster", "qr")},
     "goose.svg": "image/svg+xml", "goose.png": "image/png",
+    "console.png": "image/png",
     "social.png": "image/png", "favicon.svg": "image/svg+xml",
     "headline.woff2": "font/woff2", "OFL.txt": "text/plain; charset=utf-8",
     **{f"stickers/{key}.png": "image/png" for key in STICKERS},

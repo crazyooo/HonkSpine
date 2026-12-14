@@ -9,12 +9,12 @@ const names = {
   ready: '待校准',
   good: '坐姿良好',
   grace: '调整坐姿',
-  warning: '炸弹预警',
-  crit: '暴击提醒',
+  warning: '大鹅预警',
+  crit: '请坐直',
   away: '未检测到面部',
   sleep: '休眠',
   paused: '休战中',
-  closed: '大鹅闭眼',
+  closed: '摄像头已关',
 };
 let cameraFailed = false;
 let state,
@@ -34,6 +34,20 @@ const meters = [
   ['tilt', '歪头'],
   ['shoulders', '颈肩'],
 ];
+function openTab(id) {
+  for (const item of document.querySelectorAll('nav button')) {
+    if (item.dataset.tab === id) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  }
+  for (const page of document.querySelectorAll('.page')) page.hidden = page.id !== id;
+  if (id === 'ranking' && state) void refreshBoard();
+  window.scrollTo(0, 0);
+}
+for (const item of document.querySelectorAll('nav button'))
+  item.onclick = () => openTab(item.dataset.tab);
+$('openScene').onclick = () => openTab('desk');
+$('editNetwork').onclick = () => $('friendsOpen').click();
+$('reloadBoard').onclick = () => refreshBoard();
 for (const [key, label] of meters) {
   const row = document.createElement('label');
   row.className = 'meter';
@@ -242,7 +256,7 @@ function fail(e) {
       : e.name === 'NotFoundError'
         ? '找不到摄像头，请连接后重试。'
         : '本地视觉启动失败，请检查模型资源和摄像头后重试。';
-  $('eyes').textContent = '重试摄像头';
+  render(state);
 }
 function boardRows(rows) {
   const list = $('rank');
@@ -353,15 +367,6 @@ function clock(seconds) {
 function render(s) {
   state = s;
   renderSocial(s);
-  $('status').textContent = names[s.phase] || s.phase;
-  $('eyes').textContent = s.camera
-    ? cameraFailed
-      ? '重试摄像头'
-      : '大鹅闭眼'
-    : s.phase === 'sleep'
-      ? '唤醒大鹅'
-      : '大鹅睁眼';
-  $('pause').textContent = s.phase === 'paused' ? '结束休战' : '休战 30 分钟';
   if (s.camera !== lastCamera) {
     lastCamera = s.camera;
     if (s.camera) void start();
@@ -372,12 +377,31 @@ function render(s) {
         s.phase === 'closed' ? '摄像头已关闭' : '摄像头已暂停';
     }
   }
-  $('cameraEmpty').hidden = s.camera;
-  $('cameraStart').disabled = !['closed', 'paused', 'sleep'].includes(s.phase);
-  $('cameraStart').textContent = s.phase === 'paused' ? '结束休战' :
+  const paused = s.phase === 'paused';
+  const live = s.camera && !cameraFailed;
+  const scene = s.sceneNames.find((x) => x.id === s.sceneId);
+  $('status').textContent = cameraFailed ? '连接失败' : s.exercise ? '舒展中'
+    : s.collected ? '采集中' : names[s.phase] || s.phase;
+  $('status').classList.toggle('warn', cameraFailed || ['crit', 'warning', 'grace'].includes(s.phase));
+  $('eyes').textContent = s.settings.eyes ? '关闭摄像头' : '开启摄像头';
+  $('eyes').hidden = !s.settings.eyes || paused;
+  $('pause').textContent = paused ? '结束休战' : '休战 30 分钟';
+  $('pause').hidden = !s.camera;
+  $('cameraEmpty').hidden = live;
+  $('meters').hidden = !live;
+  $('steps').hidden = live;
+  $('cameraStart').textContent = cameraFailed ? '重试摄像头' : paused ? '结束休战' :
     s.phase === 'sleep' ? '唤醒大鹅' : '开启摄像头';
-  $('cameraWelcome').textContent = s.phase === 'paused'
-    ? '大鹅休战中' : s.phase === 'sleep' ? '大鹅休眠中' : '大鹅准备上岗！';
+  $('cameraWelcome').textContent = cameraFailed ? '暂时没有画面' : paused
+    ? '休战中 · 还剩 ' + Math.max(1, Math.ceil((s.settings.pauseUntil - Date.now()) / 60000)) + ' 分钟'
+    : s.phase === 'sleep' ? '大鹅休眠中' : '大鹅准备上岗！';
+  $('cameraEmpty').classList.toggle('failedCamera', cameraFailed);
+  $('openScene').textContent = scene ? scene.name + '  ›' : '校准工位 →';
+  $('openScene').title = scene ? '当前工位 · ' + scene.name : '开始采集坐姿';
+  $('live').textContent = !live ? '等待画面' : s.exercise || s.collected ? '暂停计分'
+    : !s.ref ? '尚未校准' : !s.hasFace ? '等待入镜' : '实时监测';
+  $('networkStatus').textContent = !s.settings.online ? '单机模式，成绩只留在本机。'
+    : s.settings.share ? '联机中，参与全服排行。' : '联机中，未公开成绩。';
   if (!s.camera) $('cameraMsg').textContent = '';
   $('hero').textContent = 'Lv. ' + s.level + ' · ' + s.settings.nickname;
   $('xp').textContent = s.balance + ' XP 可用';
@@ -404,44 +428,70 @@ function render(s) {
     bar.value = Math.max(0, value);
     bar.parentNode.classList.toggle('danger', value >= 1);
   }
-  $('exerciseHelp').textContent = s.exercise || '保持舒适，按提示缓慢转头。';
-  $('exercise').disabled = !!s.exercise;
-  $('calStatus').textContent = s.calStatus || '坐直后采集，再示范一次塌腰。';
-  for (const id of ['upright', 'slouch', 'side'])
-    $(id).disabled = s.collected || !s.camera;
-  $('saveScene').disabled = s.collected || !s.ref;
+  $('exerciseHelp').textContent = s.exercise || (live
+    ? '跟着大鹅慢慢转头，量力而行。' : '开启摄像头后就能跟练。');
+  $('exercise').disabled = !s.exercise && (!live || !s.hasFace || s.collected);
+  $('exercise').textContent = s.exercise ? '结束舒展' : '开始舒展';
+  $('viewName').textContent = s.editingSide ? '第二视角 · 转向另一块屏幕，让脸和双肩都入镜。'
+    : s.viewCount === 2 ? '这个工位已记录两个视角。' : '让脸和双肩都入镜，按顺序完成两次采集。';
+  $('calStatus').textContent = !live ? '请先开启摄像头，再开始采集。'
+    : s.exercise ? '请先结束舒展，再开始采集。'
+    : s.calStatus || (s.viewCount ? '当前工位已就绪，换了坐姿可以重新采集。' : '先自然坐直，再点「采集坐直」。');
+  $('upright').disabled = s.collected || !live || !!s.exercise;
+  $('slouch').disabled = $('upright').disabled || !s.hasUpright;
+  $('side').disabled = $('upright').disabled || !s.viewCount || s.hasUpright || s.editingSide;
+  $('side').textContent = s.viewCount === 2 ? '重新采集另一视角' : '＋ 添加另一视角';
+  $('saveScene').disabled = s.collected || !s.viewCount || s.hasUpright || !!s.exercise;
+  $('scenes').disabled = s.collected || !!s.exercise;
+  $('discardScene').hidden = !s.canDiscard;
+  $('discardScene').disabled = $('scenes').disabled;
   if (s.calibrationVersion !== lastSceneVersion) {
     lastSceneVersion = s.calibrationVersion;
     $('scenes').replaceChildren(
       new Option('新建工位', ''),
       ...s.sceneNames.map((x) => new Option(x.name, x.id))
     );
-    $('scenes').value = s.sceneId || '';
+    $('scenes').value = s.draftId || '';
     $('sceneName').value =
-      s.sceneNames.find((x) => x.id === s.sceneId)?.name ||
+      s.sceneNames.find((x) => x.id === s.draftId)?.name ||
       (s.sceneNames.length === 0 ? '我的工位' : '');
   }
-  for (const id of ['corner', 'sound', 'startup'])
+  for (const id of ['sound', 'startup'])
     $(id).checked = s.settings[id];
+  $('full').setAttribute('aria-pressed', String(!s.settings.corner));
+  $('corner').setAttribute('aria-pressed', String(s.settings.corner));
+  $('reminderHelp').textContent = s.settings.corner
+    ? '在屏幕角落提醒，不打断打字。坐直 2 秒自动收起。'
+    : '所有屏幕一起提醒，坐直 2 秒自动收起。按 Esc 可跳过。';
+  $('preview').disabled = !!s.reminder;
   if (boardIdentity() !== boardKey) void refreshBoard();
 }
 $('board').onchange = refreshBoard;
 setInterval(() => {
-  if (state?.visible && $('board').value !== 'local') void refreshBoard();
+  if (state?.visible && !$('ranking').hidden && $('board').value !== 'local') void refreshBoard();
 }, 40000);
 for (const id of ['upright', 'slouch', 'side', 'exercise', 'voices', 'pause'])
   $(id).onclick = () => invoke(id);
-$('eyes').onclick = () => {
-  if (state.camera && cameraFailed) {
-    void start();
-  } else void invoke('eyes');
-};
+$('eyes').onclick = () => invoke('closeCamera');
 $('saveScene').onclick = () => invoke('saveScene', $('sceneName').value);
-$('scenes').onchange = () => invoke('scene', $('scenes').value);
-for (const id of ['corner', 'sound', 'startup'])
+$('scenes').onchange = async () => {
+  await invoke('scene', $('scenes').value);
+  $('scenes').value = state.draftId || '';
+};
+$('discardScene').onclick = () => invoke('discardScene');
+for (const id of ['sound', 'startup'])
   $(id).onchange = () => invoke(id, $(id).checked);
-$('cameraStart').onclick = () =>
-  state.phase === 'paused' ? invoke('pause') : $('eyes').click();
+$('corner').onclick = () => invoke('corner', true);
+$('full').onclick = () => invoke('corner', false);
+$('preview').onclick = () => invoke('preview');
+$('cameraStart').onclick = () => {
+  if (state.phase === 'paused') return invoke('pause');
+  if (!state.ref && !$('today').hidden) openTab('desk');
+  if (cameraFailed) {
+    void start();
+    render(state);
+  } else void invoke('openCamera');
+};
 let voiceAudio, voiceUrl;
 function clearVoice() {
   if (voiceAudio) {
@@ -455,6 +505,10 @@ function clearVoice() {
   speechSynthesis.cancel();
 }
 api.events((e) => {
+  if (e.type === 'calibrate') {
+    openTab('desk');
+    return;
+  }
   if (e.type === 'invitation') {
     void takeInvitation();
     return;

@@ -154,7 +154,7 @@ struct DesktopPetView: View {
             let sinceParry = nowDate.timeIntervalSince(model.parryAt)
             let sinceRecover = nowDate.timeIntervalSince(model.recoveredAt)
 
-            let critical = model.state == .critical || model.simulated || (showBubble && model.petBubbleKind == .annoyed)
+            let critical = model.state == .critical || (showBubble && model.petBubbleKind == .annoyed)
             let warning = model.state == .warning && !critical
             let smiling = showBubble && (model.petBubbleKind == .love || model.petBubbleKind == .parry || model.petBubbleKind == .stretch || model.petBubbleKind == .bribed)
             let sleeping = model.state.sleeping && !critical && !smiling

@@ -4,9 +4,11 @@ import path from 'node:path';
 export const origin = 'app://goose';
 const windows = new Set();
 const alerts = new Set();
+let alertRound = null;
 export let dashboard;
 export let pet;
 let quitting = false;
+let smoke = false;
 
 function open(page, options) {
   const win = new BrowserWindow({
@@ -29,11 +31,14 @@ function open(page, options) {
     windows.delete(win);
     alerts.delete(win);
   });
-  win.once('ready-to-show', () => win.showInactive());
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed() && (page !== 'alert' || (alerts.has(win) && !smoke))) win.showInactive();
+  });
   void win.loadURL(origin + '/src/renderer/' + page + '.html');
   return win;
 }
-export function initWindows(position, notify) {
+export function initWindows(position, notify, isolated = false) {
+  smoke = isolated;
   const area = screen.getPrimaryDisplay().workArea;
   dashboard = open('dashboard', {
     backgroundColor: '#fffaf0',
@@ -103,45 +108,49 @@ export function isAlert(sender) {
   return [...alerts].some((w) => w.webContents === sender);
 }
 export function closeAlerts() {
+  alertRound = null;
   for (const win of [...alerts]) {
     alerts.delete(win);
     if (!win.isDestroyed()) win.close();
   }
 }
-export function showAlerts(corner, onAnyClosed) {
+export function showAlerts(corner, onAnyClosed, preview = false) {
   closeAlerts();
-  let notified = false;
-  for (const display of corner
-    ? [screen.getDisplayNearestPoint(screen.getCursorScreenPoint())]
-    : screen.getAllDisplays()) {
+  const round = (alertRound = {});
+  const active = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  for (const display of corner || preview ? [active] : screen.getAllDisplays()) {
     const a = display.workArea;
+    const w = Math.min(408, a.width);
+    const h = Math.min(248, a.height);
     const bounds = corner
       ? {
-          width: 340,
-          height: 260,
-          x: a.x + a.width - 350,
-          y: a.y + a.height - 270,
+          width: w,
+          height: h,
+          x: a.x + Math.max(0, a.width - w - 12),
+          y: a.y + Math.max(0, a.height - h - 12),
         }
-      : display.bounds;
+      : smoke ? { width: 920, height: 600 } : display.bounds;
     const win = open('alert', {
       ...bounds,
       frame: false,
       skipTaskbar: true,
       alwaysOnTop: true,
       resizable: false,
-      fullscreen: !corner,
+      transparent: true,
+      hasShadow: false,
+      backgroundColor: '#00000000',
     });
     win.setAlwaysOnTop(true, 'screen-saver');
     alerts.add(win);
     win.on('closed', () => {
-      if (alerts.size > 0) closeAlerts();
-      if (!notified && typeof onAnyClosed === 'function') {
-        notified = true;
-        onAnyClosed();
-      }
+      // A slow native "closed" from a replaced preview must not dismiss a real alert.
+      if (round !== alertRound) return;
+      closeAlerts();
+      onAnyClosed?.();
     });
     win.once('ready-to-show', () => {
-      if (display.id === screen.getPrimaryDisplay().id || corner) win.focus();
+      if (!smoke && !corner && display.id === active.id && round === alertRound && !win.isDestroyed())
+        win.focus();
     });
   }
 }

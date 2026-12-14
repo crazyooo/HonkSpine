@@ -119,6 +119,8 @@ class HonkServerTests(unittest.TestCase):
             self.assertIn('name="twitter:title" content="' + escape(srv.SITE_TITLE) + '"', html)
             self.assertIn("no-transform", res.headers["Cache-Control"])
             self.assertIn('id="leaderboard"', html)
+            self.assertIn('href="#preview"', html)
+            self.assertIn('href="#preview=corner"', html)
             self.assertIn('你一驼背', html)
             self.assertIn("camera=()", res.headers['Permissions-Policy'])
             self.assertIn("script-src 'self'", res.headers['Content-Security-Policy'])
@@ -137,6 +139,16 @@ class HonkServerTests(unittest.TestCase):
                 self.assertEqual(file.read(), b"")
         for path in ("/../app.py", "/app.py", "/data/honkspine.db", "/web/index.html"):
             self.assertEqual(self.request_json("GET", path)[0], 404)
+
+    def test_preview_assets_and_versioned_paths(self):
+        base = f"http://127.0.0.1:{self.port}"
+        with urlopen(base + "/console.png") as image:
+            self.assertEqual(image.headers["Content-Type"], "image/png")
+            data = image.read()
+            self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(int.from_bytes(data[16:20], "big"), 960)
+        with urlopen(base + "/main.js?v=1") as script:
+            self.assertIn("desktopPreview", script.read().decode())
 
     def test_sticker_download_matches_public_thumbnails(self):
         base = f"http://127.0.0.1:{self.port}"

@@ -10,6 +10,14 @@ struct HonkSpineCoreTests {
     }
     private var baseline: CalibrationBaseline { CalibrationMath.baseline([frame()])! }
 
+    @Test func testActionableRemindersKeepTheSavedMode() {
+        let reasons: [CritiqueReason] = [.slouch, .tilt, .forward, .unevenShoulders, .hunchedNeck]
+        #expect(Set(reasons.map { $0.guidance.title }).count == 5)
+        #expect(reasons.allSatisfy { $0.guidance.title.count <= 6 && $0.guidance.detail.count <= 18 })
+        #expect(AlertIntensity(rawValue: "fullscreen")?.label == "全屏提醒")
+        #expect(AlertIntensity(rawValue: "corner")?.label == "角落提醒")
+    }
+
     @Test func testMedianAndSingleFrameCalibration() {
         #expect(CalibrationMath.baseline([frame(confidence: 0.1)]) == nil)
         #expect(baseline.eyeCenterY == 0.65)

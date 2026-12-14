@@ -58,7 +58,7 @@ def make_room(db):
 def export_card(page, name, expected):
     btn = page.locator('#save-poster')
     expect(btn).to_be_enabled()
-    page.wait_for_function('document.querySelector(".card").naturalWidth === 1080')
+    expect(page.locator('.card')).to_have_js_property('naturalWidth', 1080)
     page.wait_for_timeout(250)
     preview(page.locator('#modal'), name + '-dialog.png')
     with page.expect_download() as download:
@@ -106,6 +106,22 @@ def tests(browser, origin, room):
     expect(page.locator('.clock')).to_have_text('00:15')
     page.locator('[data-phase="parry"]').click()
     expect(page.locator('.clock')).to_have_text('00:02')
+    page.locator('.preview-link').click()
+    expect(page.locator('.demo-screen > a img')).to_have_js_property('naturalWidth', 960)
+    expect(page.locator('[data-demo="desk"]')).to_have_attribute('aria-pressed', 'true')
+    preview(page.locator('#modal'), 'demo-console.png')
+    page.locator('[data-demo="full"]').click()
+    preview(page.locator('#modal'), 'demo-full.png')
+    page.locator('#demo-recover').click()
+    expect(page.locator('#demo-meter')).not_to_have_js_property('value', 0)
+    page.locator('[data-demo="corner"]').click()
+    assert page.locator('#demo-meter').evaluate('(meter) => meter.value') == 0
+    page.locator('#demo-copy').click()
+    assert page.evaluate("window.copied").endswith(origin+'/#preview=corner')
+    page.locator('#demo-recover').click()
+    expect(page.locator('.demo-shade')).to_be_hidden()
+    expect(page.locator('#demo-hint')).to_contain_text('已收起')
+    page.keyboard.press('Escape')
     page.locator('[data-download]').first.click()
     assert page.evaluate("new Set([...document.querySelectorAll('[id]')].map(e=>e.id)).size === document.querySelectorAll('[id]').length")
     for id, suffix in [('mac','-macOS-arm64.zip'),('win','-x64.exe'),('portable','-x64.exe')]:
@@ -165,6 +181,13 @@ def tests(browser, origin, room):
     expect(mobile.locator('#verdict')).to_contain_text('朋友')
     mobile.wait_for_timeout(350)
     preview(mobile, 'mobile-result.png')
+    mobile.goto(origin+'/#preview=corner')
+    expect(mobile.locator('[data-demo="corner"]')).to_have_attribute('aria-pressed', 'true')
+    preview(mobile.locator('#modal'), 'demo-mobile.png')
+    mobile.locator('[data-demo="full"]').tap()
+    mobile.locator('#demo-recover').tap()
+    mobile.locator('.demo a[href="#download"]').tap()
+    expect(mobile.locator('#copy-download')).to_be_visible()
     mobile.goto(room_url,wait_until='networkidle')
     mobile.locator('#entry').tap()
     assert mobile.evaluate("window.copied").endswith(room_url)
@@ -177,7 +200,8 @@ def tests(browser, origin, room):
     export_card(mobile,'play',origin+'/#play')
     mobile.locator('#card-download').tap()
     expect(mobile.locator('.stickers a')).to_have_count(6)
-    mobile.wait_for_function("Array.from(document.querySelectorAll('.stickers img')).every(i=>i.naturalWidth===512)")
+    for i in range(6):
+        expect(mobile.locator('.stickers img').nth(i)).to_have_js_property('naturalWidth', 512)
     preview(mobile.locator('#modal'), 'stickers.png')
     with mobile.expect_download() as sticker:
         mobile.locator('.stickers a').first.tap()
@@ -194,6 +218,15 @@ def tests(browser, origin, room):
         assert page.evaluate('document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth+1'),width
         page.locator('#close').click()
         assert page.locator('#modal').is_hidden()
+        page.goto(origin+'/#preview=full')
+        expect(page.locator('#demo-recover')).to_be_visible()
+        assert page.evaluate('''() => {
+          const screen = document.querySelector('.demo-screen').getBoundingClientRect();
+          const alert = document.querySelector('.demo-alert').getBoundingClientRect();
+          const popup = document.querySelector('dialog');
+          return popup.scrollWidth <= popup.clientWidth + 1 && screen.bottom >= alert.bottom
+            && screen.top <= alert.top && screen.right >= alert.right;
+        }'''), width
         page.close()
     assert not errors,errors
     assert all(method == 'GET' and (url.startswith(origin+'/') or url.startswith('blob:')) for method,url in requests)

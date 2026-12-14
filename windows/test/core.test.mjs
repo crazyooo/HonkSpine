@@ -176,6 +176,42 @@ test('永久等级按累计经验结算，余额拒绝负数、透支与重复�
   assert.equal(resumed.balance, 5);
   assert.equal(levelFor(resumed.data.totalXP), 2);
 });
+test('扣费写盘失败后同一小时重试，本地战报、联机积分与新增长一致', () => {
+  const s = new StatsStore();
+  const now = at(10, 5);
+  s.addXP(20, now);
+  const initial = copy(s.data);
+  assert.throws(() => s.buyQuietBreak(now, () => { throw Error('disk full'); }), /disk full/);
+  assert.deepEqual(s.data, initial);
+  assert.equal(s.onlineDayXP(now), 20);
+  let saved;
+  assert.ok(s.buyQuietBreak(now, (data) => { saved = copy(data); }));
+  assert.equal(saved.bribeUntil, now.getTime() + 300000);
+  assert.equal(new StatsStore(saved).onlineDayXP(now), 10);
+  assert.equal(s.balance, 10);
+  assert.equal(s.day(now).xp, 10);
+  assert.equal(s.onlineDayXP(now), 10);
+  s.record(6, at(10, 6));
+  assert.equal(s.day(now).xp, 11);
+  assert.equal(s.onlineDayXP(now), 11);
+  assert.equal(s.onlineDay(now).longest_streak, 6);
+});
+test('舒展奖励写盘失败不占冷却，重新保存后同一小时只可领取一次', () => {
+  const s = new StatsStore();
+  const now = at(10, 8);
+  const claim = (next) => next.claimStretchReward(now);
+  let writes = 0;
+  s.record(6, now);
+  assert.throws(() => s.commit(claim, () => { throw Error('disk full'); }));
+  assert.equal(s.balance, 1);
+  assert.ok(s.commit(claim, () => writes++));
+  assert.ok(!s.commit(claim, () => writes++));
+  assert.equal(writes, 1);
+  s.record(6, at(10, 9));
+  assert.equal(s.balance, 102);
+  assert.equal(s.onlineDayXP(now), 102);
+  assert.equal(s.onlineDay(now).longest_streak, 12);
+});
 test('花费同步扣减今日战报和服务器日榜，不能扣成负数或改写昨天', () => {
   const s = new StatsStore();
   const morning = new Date(2026, 11, 12, 9, 0);
@@ -244,6 +280,31 @@ test('昨日同时刻比较精确到分钟，旧整点槽只计已完成时段',
   assert.equal(s.yesterdayAt(at(10, 21)), 10);
   assert.equal(s.yesterdayAt(at(10, 22)), 17);
   assert.equal(s.yesterdayAt(at(0, 0, 1)), 0);
+});
+test('新建和修改工位在保存前不改变监测基准，放弃后仍使用原工位', () => {
+  const s = new ScenesStore();
+  const original = s.save({ name: 'Office', views: [view] });
+  const edit = s.draft();
+  edit.views[0].upright.eyeY = 0.9;
+  assert.deepEqual(s.active.views[0], view);
+  const draft = s.draft(true);
+  assert.equal(draft.id, null);
+  assert.deepEqual(draft.views, []);
+  assert.equal(new ScenesStore(copy(s)).active.id, original.id);
+  draft.views = [view];
+  s.commit((next) => next.save({ ...draft, name: 'Home' }), () => {});
+  assert.equal(s.scenes.length, 2);
+  assert.notEqual(s.activeId, original.id);
+});
+test('工位保存或切换写盘失败保留原名称与选择', () => {
+  const s = new ScenesStore();
+  const a = s.save({ name: 'Office', views: [view] });
+  const b = s.save({ name: 'Home', views: [view] });
+  const fail = () => { throw Error('write failed'); };
+  assert.throws(() => s.commit((next) => next.select(a.id), fail), /write failed/);
+  assert.throws(() => s.commit((next) => next.save({ ...b, name: 'New' }), fail), /write failed/);
+  assert.equal(s.activeId, b.id);
+  assert.equal(s.active.name, 'Home');
 });
 test('工位凭 ID 编辑，新建同名和改名冲突均保留原场景', () => {
   const s = new ScenesStore();

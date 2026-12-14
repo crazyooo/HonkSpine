@@ -1,6 +1,7 @@
 :root {
   color-scheme: light;
   --paper: #fffaf0;
+  --soft: #e2f4e9;
   --ink: #142e29;
   --mint: #54e5ad;
   --gold: #ffb63e;
@@ -133,24 +134,88 @@ h2 {
   padding: 9px 14px;
   font-size: 14px;
 }
-.toolbar #pause { margin-right: 8px; }
+nav, .modes, .monitorActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+nav button {
+  background: transparent;
+  border: none;
+  font-size: 14px;
+  padding: 8px clamp(10px, 1.5vw, 17px);
+}
+nav button[aria-current] {
+  color: var(--paper);
+  background: var(--ink);
+}
+nav button:not([aria-current]):hover { background: var(--soft); }
 .columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: clamp(12px, 2vw, 24px);
-  max-width: 1160px;
+  max-width: 1040px;
   margin: auto;
-  padding: clamp(16px, 2.4vw, 28px);
+  padding: clamp(16px, 2.1vw, 23px);
+  align-items: start;
 }
 section { min-width: 0; }
-article, details.options, dialog {
+article, dialog {
   border: 2px solid var(--ink);
   background: #fffef9;
   border-radius: 15px;
   padding: clamp(12px, 1.8vw, 20px);
   box-shadow: 3px 3px 0 var(--ink);
 }
-article { margin-bottom: 17px; }
+.page { display: grid; gap: 16px; }
+.monitor, .page { min-height: clamp(525px, calc(100vh - 120px), 625px); }
+.monitor { display: flex; flex-direction: column; }
+#today { grid-template-rows: auto auto auto; }
+#today article { display: flex; flex-direction: column; justify-content: center; }
+#today article.rest { flex-direction: row; justify-content: space-between; }
+#status.warn { color: var(--red); background: #ffead6; }
+.monitor .identity { margin-top: 13px; }
+#openScene {
+  max-width: 72%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#live { color: var(--muted); font-size: 12px; }
+.monitorActions { margin-top: auto; gap: 10px; }
+.monitorActions:has(button:not([hidden])) { padding-top: 13px; }
+.monitorActions button, .modes button { flex: 1; }
+#steps {
+  display: flex;
+  align-items: center;
+  margin: 12px 0;
+  padding: 9px 0;
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--paper);
+}
+#steps span { flex: 1; text-align: center; font-size: 12px; font-weight: 600; }
+#steps b { display: block; color: var(--ink); font-size: 16px; font-weight: 850; }
+#steps:not([hidden]) ~ .monitorActions { margin-top: 0; }
+#cameraEmpty.failedCamera { padding-bottom: 55px; }
+#preview { display: inline-flex; align-items: center; min-height: 28px; }
+#preview svg { margin-right: 3px; }
+.modes { gap: 10px; }
+.modes button { padding: 10px; }
+.modes [aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.modes [aria-pressed="true"] svg { color: var(--mint); }
+#reminderHelp { margin: 10px 0 0; }
+#exercise:enabled { background: var(--gold); }
+.options label, .shortcuts p, .step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+.options label { padding-block: 4px; font-weight: 650; cursor: pointer; }
+.options .fine { margin-top: 4px; }
+kbd { font: 600 12px/1.6 "Segoe UI", sans-serif; background: var(--soft); padding: 2px 8px; border-radius: 6px; }
 .heading { margin-bottom: 11px; }
 .heading select {
   max-width: 55%;
@@ -167,6 +232,8 @@ article { margin-bottom: 17px; }
 .camera {
   position: relative;
   aspect-ratio: 4/3;
+  width: 100%;
+  margin: auto;
   overflow: hidden;
   border-radius: 10px;
   background: #193932;
@@ -223,9 +290,10 @@ article { margin-bottom: 17px; }
 #cameraWelcome { font-size: 17px; }
 #cameraStart { padding-inline: 21px; }
 #meters {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px 18px;
+  gap: 7px 18px;
   margin: 12px 0;
 }
 .meter {
@@ -319,18 +387,39 @@ details label { margin: 12px 0; }
   border-top: 1px dashed var(--ink);
   flex-wrap: wrap;
 }
-.setup {
+.step {
+  margin: 0;
+  padding-block: 22px;
+  border-top: 1px solid var(--line);
+}
+.step b {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px;
+  width: 26px;
+  aspect-ratio: 1;
+  flex: none;
+  place-items: center;
+  background: var(--soft);
+  color: var(--green);
+  border-radius: 50%;
 }
-.setup button { padding-inline: 4px; }
-#calStatus, #boardMsg {
+.step div, .step input { flex: 1; }
+.step p { color: var(--muted); font-size: 12px; }
+h3 { margin: 0 0 5px; font-size: 14px; }
+.step button:enabled { background: var(--mint); }
+#desk, #ranking { display: block; }
+#calStatus {
   display: block;
-  margin: 9px 0 3px;
-  overflow-wrap: anywhere;
+  background: var(--soft);
+  color: var(--green);
+  border-radius: 9px;
+  font-weight: 700;
+  padding: 12px;
+  margin: 14px 0;
 }
-#ladder { scroll-margin-top: 90px; }
+#boardMsg { display: block; margin-block: 8px; overflow-wrap: anywhere; }
+#rank { max-height: clamp(300px, 100vh - 350px, 470px); overflow-y: auto; scrollbar-width: thin; }
+#rank:focus-visible { outline: 2px solid var(--green); }
+#reloadBoard { margin-top: 12px; }
 #hero, #manageRoom {
   min-width: 0;
   overflow: hidden;
@@ -506,11 +595,30 @@ dialog .heading { margin-bottom: 9px; }
 @media (max-width: 820px) {
   .toolbar { gap: 6px; }
   .toolbar :is(.mint, .gold) { padding: 7px 9px; }
-  .toolbar #pause { margin-right: 2px; }
+  .toolbar svg { display: none; }
+  nav { gap: 2px; }
+  nav button { padding: 7px 9px; }
+  .modes button { padding: 8px 5px; }
+  #today article.rest { gap: 5px; }
+  .step { gap: 7px; }
+  .step button { padding-inline: 7px; }
   .columns { gap: 13px; padding-inline: 14px; }
   .wordmark img { width: 40px; height: 40px; }
   #cameraEmpty { gap: 5px; }
   .stats { gap: 5px; }
+}
+@media (max-height: 715px) {
+  header { padding-block: 9px; }
+  .columns { padding-block: 14px; max-width: 964px; }
+  article { padding: 13px; }
+  .page { gap: 12px; }
+  .monitor, .page { min-height: 510px; }
+  .camera { width: min(100%, max(285px, (100vh - 340px) * 1.333)); }
+  .heading { margin-bottom: 7px; }
+  .monitor .identity, #reminderHelp { margin-top: 7px; }
+  #meters { gap: 4px 12px; margin: 7px 0; }
+  .monitorActions:has(button:not([hidden])) { padding-top: 8px; }
+  .step { padding-block: 14px; }
 }
 @media (max-width: 670px) {
   header { flex-wrap: wrap; gap: 8px; }

@@ -135,7 +135,8 @@ function showRoomBoard() {
     $('board').value = 'room';
     $('board').dispatchEvent(new Event('change'));
   }
-  $('ladder').scrollIntoView({ block: 'start' });
+  document.querySelector('[data-tab="ranking"]').click();
+  $('board').focus();
 }
 
 async function roomAction(command) {

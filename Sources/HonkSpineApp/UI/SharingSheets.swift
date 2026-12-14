@@ -33,46 +33,6 @@ struct ShareButtonStyle: ButtonStyle {
     }
 }
 
-struct BadgeActions: View {
-    let seconds: Int
-    let report: () -> Void
-    let invite: () -> Void
-
-    var body: some View {
-        let badge = DailyBadge(seconds: seconds)
-        let next = badge.next
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "medal.fill").foregroundStyle(GooseInk.gold)
-                Text(badge.title).font(.system(size: 14, weight: .heavy))
-                Spacer()
-                Text("今日最长 \(DailyCard.durationLabel(seconds: seconds))")
-                    .font(.system(size: 11.5, weight: .medium)).monospacedDigit()
-            }
-            GeometryReader { geo in
-                let progress = min(1, Double(seconds) / Double(next?.rawValue ?? 1800))
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.14))
-                    Capsule().fill(GooseInk.gold).frame(width: geo.size.width * progress)
-                }
-            }
-            .frame(height: 6)
-            Text(next.map { "连击 \($0.rawValue / 60) 分钟，就能解锁「\($0.title)」" }
-                 ?? "今日勋章已集齐，起身活动一下吧。")
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.77))
-            HStack(spacing: 8) {
-                Button(action: report) { Label("晒战报", systemImage: "square.and.arrow.up") }
-                    .buttonStyle(ShareButtonStyle())
-                Button(action: invite) { Label("邀朋友", systemImage: "person.2.fill") }
-                    .buttonStyle(ShareButtonStyle(fill: GooseInk.gold))
-            }
-        }
-        .padding(11)
-        .background(GooseInk.mint.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
-        .overlay(RoundedRectangle(cornerRadius: 13).stroke(GooseInk.mint.opacity(0.24)))
-    }
-}
-
 struct PosterSheet: View {
     let content: PosterContent
     let message: String
@@ -109,9 +69,9 @@ struct PosterSheet: View {
                      ? "邀请卡包含房码。拿到图片的人可以查看房间榜单，也可以加入房间。"
                      : "卡片只含日期和今日成绩。扫码可看战报，昵称、房码和摄像头画面都不会出现在图里。")
                     .font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.white.opacity(0.8))
+                    .foregroundStyle(GooseInk.muted)
                 Text(URL(string: content.link)?.host ?? "")
-                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(GooseInk.mint)
+                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(GooseInk.green)
                     .lineLimit(1).truncationMode(.middle)
                 Button(action: copyImage) { Label("复制图片", systemImage: "photo.on.rectangle") }
                     .buttonStyle(ShareButtonStyle())
@@ -132,23 +92,27 @@ struct PosterSheet: View {
                         ? "文字已复制，可以粘贴到聊天里了。" : "复制失败，请重试。"
                 }
                 Text(verbatim: message)
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.72))
+                    .font(.system(size: 11)).foregroundStyle(GooseInk.muted)
                     .textSelection(.enabled)
                     .lineLimit(7).truncationMode(.middle)
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                    .background(GooseInk.softMint, in: RoundedRectangle(cornerRadius: 7))
                 if !feedback.isEmpty {
-                    Text(feedback).font(.callout).foregroundStyle(GooseInk.mint)
+                    Text(feedback).font(.callout).foregroundStyle(GooseInk.green)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
                 Button(isRoom ? "返回好友房" : "邀朋友来比一局", action: showFriends)
-                    .buttonStyle(.plain).foregroundStyle(GooseInk.gold)
+                    .buttonStyle(.plain).foregroundStyle(GooseInk.green)
             }
             .frame(width: 236, height: 408)
         }
         .padding(24)
-        .preferredColorScheme(.dark)
+        .background(GooseInk.paper)
+        .foregroundStyle(GooseInk.ink)
+        .tint(GooseInk.green)
+        .environment(\.colorScheme, .light)
+        .preferredColorScheme(.light)
         .task(id: content.link) {
             guard let image = DailyPoster.render(content),
                   let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
@@ -228,7 +192,7 @@ struct FriendsSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("比比谁先坐直 5 分钟").font(.system(size: 21, weight: .heavy))
                     Text("好友房 · macOS 和 Windows 都能玩")
-                        .font(.callout).foregroundStyle(GooseInk.mint)
+                        .font(.callout).foregroundStyle(GooseInk.green)
                 }
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -248,9 +212,9 @@ struct FriendsSheet: View {
                         .disabled(!canEnter)
                     }
                     if !lobby.error.isEmpty {
-                        Text(lobby.error).foregroundStyle(.orange)
+                        Text(lobby.error).foregroundStyle(GooseInk.warning)
                     } else if !lobby.feedback.isEmpty {
-                        Text(lobby.feedback).foregroundStyle(GooseInk.mint)
+                        Text(lobby.feedback).foregroundStyle(GooseInk.green)
                     } else if lobby.busy {
                         Text("正在和服务器同步…").foregroundStyle(.secondary)
                     }
@@ -262,7 +226,11 @@ struct FriendsSheet: View {
         }
         .padding(20)
         .frame(width: 510, height: panelHeight)
-        .preferredColorScheme(.dark)
+        .background(GooseInk.paper)
+        .foregroundStyle(GooseInk.ink)
+        .tint(GooseInk.green)
+        .environment(\.colorScheme, .light)
+        .preferredColorScheme(.light)
         .onChange(of: lobby.settings) { _, updated in draft = updated }
     }
 
@@ -286,12 +254,12 @@ struct FriendsSheet: View {
                     .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                 Spacer()
                 Button(customServer ? "收起地址" : "更改服务器") { customServer.toggle() }
-                    .buttonStyle(.plain).foregroundStyle(GooseInk.mint)
+                    .buttonStyle(.plain).foregroundStyle(GooseInk.green)
             }
             Text("开启后会同步昵称、成绩、当前状态和房间信息。"
                  + (draft.shareGlobal ? "全服榜公开可见。" : "仅向持有房码的人展示。")
                  + "摄像头画面留在本机。")
-                .foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(GooseInk.muted).fixedSize(horizontal: false, vertical: true)
             if lobby.enabled || target == nil || target?.code == lobby.code || draft.origin != lobby.settings.origin {
                 HStack {
                     if lobby.enabled {
@@ -310,7 +278,7 @@ struct FriendsSheet: View {
             }
         }
         .padding(12)
-        .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
+        .background(GooseInk.softMint, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func roomPanel(_ room: RoomInvitation) -> some View {
@@ -318,7 +286,7 @@ struct FriendsSheet: View {
             HStack {
                 Text("我的好友房").font(.system(size: 12, weight: .bold))
                 Text(room.code).font(.system(size: 16, weight: .bold, design: .monospaced))
-                    .textSelection(.enabled).foregroundStyle(GooseInk.gold)
+                    .textSelection(.enabled).foregroundStyle(GooseInk.green)
                 Spacer()
                 Button("退房") { confirmLeave = true }
                     .disabled(!ready)
@@ -345,7 +313,7 @@ struct FriendsSheet: View {
             HStack {
                 Group {
                     if let invite = lobby.invitation, invite.origin != lobby.settings.origin {
-                        Text("邀请来自 \(invite.origin.value)，与当前服务器不符。").foregroundStyle(.orange)
+                        Text("邀请来自 \(invite.origin.value)，与当前服务器不符。").foregroundStyle(GooseInk.warning)
                     } else if let invite = target {
                         if lobby.code == invite.code {
                             Text("已在 \(invite.code) 房间中。")
@@ -354,7 +322,7 @@ struct FriendsSheet: View {
                                  + (draft.origin == lobby.settings.origin ? "" : " · 请先保存联机设置"))
                         }
                     } else if !lobby.input.isEmpty {
-                        Text("请检查邀请是否完整，或直接粘贴房码。").foregroundStyle(.orange)
+                        Text("请检查邀请是否完整，或直接粘贴房码。").foregroundStyle(GooseInk.warning)
                     } else {
                         Text("连续坐直 5 分钟，就能在房间榜点亮勋章。").foregroundStyle(.secondary)
                     }

@@ -4,6 +4,9 @@ import ServiceManagement
 import HonkSpineCore
 
 enum CalibrationTarget { case front, work }
+enum ConsolePage: String, CaseIterable {
+    case today = "今日", desk = "工位", ranking = "排行", settings = "设置"
+}
 enum PetMoodBubble { case none, love, annoyed, parry, bribed, stretch }
 extension StretchStage {
     var prompt: String {
@@ -49,12 +52,18 @@ final class AppCoordinator: ObservableObject {
     @Published var petCenterOnScreen = CGPoint(x: 1200, y: 120)
     @Published private(set) var reason = CritiqueReason.slouch
     @Published private(set) var subtitle = ""
-    @Published private(set) var simulated = false
+    @Published private(set) var previewStarted: Date?
+    @Published private(set) var reminderVisible = false
+    @Published private(set) var reminderError = ""
+    @Published private(set) var confirmingBreak = false
+    var simulated: Bool { previewStarted != nil }
     @Published private(set) var truceUntil: Date?
     @Published private(set) var closed = false
     @Published var onboardingCompleted: Bool { didSet { defaults.set(onboardingCompleted, forKey: "onboardingCompleted") } }
     @Published var onboardingStep = 1
     @Published var deskLayout: DeskLayout { didSet { defaults.set(deskLayout.rawValue, forKey: "deskLayout"); machine.reset() } }
+    @Published private var draftLayout: DeskLayout?
+    var setupLayout: DeskLayout { draftLayout ?? deskLayout }
     @Published var scenes: [PostureScene] = []
     @Published var activeSceneID: UUID?
     @Published var draftSceneName = "外接大屏工位"
@@ -66,7 +75,7 @@ final class AppCoordinator: ObservableObject {
     @Published var batterySleep: Bool { didSet { defaults.set(batterySleep, forKey: "battery"); reconcile() } }
     @Published var launchAtLogin = false
     @Published private(set) var launchAtLoginNeedsApproval = false
-    @Published var leaderboardExpanded = false
+    @Published var page = ConsolePage.today
     @Published var leaderboardOnlineTab = false
     @Published var sharing: ShareDestination?
     lazy var lobby = OnlineLobby(
@@ -137,10 +146,19 @@ final class AppCoordinator: ObservableObject {
         if closed { state = .eyesClosed }
         truceUntil = defaults.object(forKey: "truceUntil") as? Date
         loadScenes()
-        if scenes.isEmpty { onboardingCompleted = false }
+        if !scenes.isEmpty && !scenesLoadFailed { onboardingCompleted = true }
+        if !onboardingCompleted { page = .desk }
         if baseline == nil, let data = defaults.data(forKey: "baseline") {
             baseline = try? JSONDecoder().decode(CalibrationBaseline.self, from: data)
             baselineSnapshot = baseline
+        }
+        // A new player can explore and preview before requesting camera access.
+        // Existing players keep their previous setting, including legacy profiles.
+        if defaults.object(forKey: "closed") == nil && baseline == nil && scenes.isEmpty &&
+            defaults.object(forKey: "onlineEnabled") == nil && !FileManager.default.fileExists(atPath: root.appendingPathComponent("stats.json").path) {
+            closed = true
+            state = .eyesClosed
+            defaults.set(true, forKey: "closed")
         }
         draftSceneName = deskLayout == .sideDisplay ? "外接大屏工位" : "MacBook 正对工位"
         do {
@@ -231,7 +249,7 @@ final class AppCoordinator: ObservableObject {
     private func receive(_ frame: PostureMetrics) {
         lastSample = (frame, now); luma = frame.lumaMean
         if calibrating {
-            let layoutForStep: DeskLayout = (calibratingTarget == .front) ? .facingCamera : deskLayout
+            let layoutForStep: DeskLayout = (calibratingTarget == .front) ? .facingCamera : setupLayout
             if frame.isCalibratable(for: layoutForStep) { samples.append(frame) } else { samples.removeAll() }
             return
         }
@@ -281,6 +299,7 @@ final class AppCoordinator: ObservableObject {
     func startStretchGame() {
         guard cameraRunning, gate() == nil else { notice = "请先开启摄像头再做颈椎操。"; return }
         guard !calibrating && countdownSeconds == 0 else { notice = "等坐姿校准结束后再做操吧。"; return }
+        page = .today
         dismissToast()
         machine.reset()
         exercise = StretchExercise()
@@ -380,7 +399,16 @@ final class AppCoordinator: ObservableObject {
         if audible { audio.effect("honk") }
     }
 
+    func cancelBreakPurchase() { confirmingBreak = false }
+
     func bribeGoose() {
+        guard reminderVisible, !simulated else { return }
+        guard confirmingBreak else {
+            guard (snapshot?.totalXP ?? 0) >= 10 else { return }
+            confirmingBreak = true
+            return
+        }
+        confirmingBreak = false
         let date = Date()
         do {
             if try stats?.spendXP(10, at: date) == true {
@@ -392,11 +420,11 @@ final class AppCoordinator: ObservableObject {
                 showPetBubble(.bribed, "收了你 10 XP，放你摸鱼 5 分钟，哼！")
                 if audible { audio.effect("parry") }
             } else {
-                notice = "XP 不足 10 点，暂时贿赂不了大鹅！"
-                showPetBubble(.annoyed, "连 10 XP 都没有还想贿赂我？！")
-                if audible { audio.effect("honk") }
+                snapshot = stats?.snapshot(at: date)
+                reminderError = "可用积分不足 10 XP"
             }
         } catch {
+            reminderError = "积分未扣除，请重试"
             storageNotice = "扣减 XP 写入失败，已取消本次贿赂。"
         }
     }
@@ -407,24 +435,24 @@ final class AppCoordinator: ObservableObject {
         petBubbleAt = Date()
     }
 
-    private func apply(_ update: PostureUpdate) {
+    func apply(_ update: PostureUpdate) {
         let previous = state, oldLevel = snapshot?.level, oldBest = snapshot?.longestStreak
         state = update.state
         let date = Date()
         stats?.record(update, at: date)
         snapshot = stats?.snapshot(at: date)
-        if update.state != .critical && previous == .critical { dismissToast() }
+        if !simulated && update.state != .critical && previous == .critical { dismissToast() }
         if update.state != previous { camera.setRate(update.state.sampleRate) }
         switch update.event {
         case .critique(let reason): showCrit(reason, demo: false)
         case .perfectParry:
-            dismissToast()
+            if !simulated { dismissToast() }
             parryAt = Date()
             recoveredAt = Date()
             showPetBubble(.parry, "✨ PERFECT PARRY · 极限招架！")
             if audible { audio.effect("parry") }
         case .recovered:
-            dismissToast()
+            if !simulated { dismissToast() }
             _ = audio.feedback("praise", audible: audible)
             recoveredAt = Date()
             showPetBubble(.love, "已挺直 · 保住连击！")
@@ -468,11 +496,11 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    private func persistScenes() throws {
+    private func persistScenes(active: UUID? = nil) throws {
         guard !scenesLoadFailed else { throw CocoaError(.fileWriteNoPermission) }
         let dir = scenesFile.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let envelope = ScenesEnvelope(activeSceneID: activeSceneID, scenes: scenes)
+        let envelope = ScenesEnvelope(activeSceneID: active ?? activeSceneID, scenes: scenes)
         let data = try JSONEncoder().encode(envelope)
         try data.write(to: scenesFile, options: .atomic)
     }
@@ -526,9 +554,13 @@ final class AppCoordinator: ObservableObject {
 
     func saveDraftSceneAndComplete() {
         let trimmed = draftSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = trimmed.isEmpty ? (deskLayout == .sideDisplay ? "外接大屏工位" : "MacBook 正对工位") : trimmed
-        let work = draftWorkBaseline ?? baseline
-        let front = draftFrontBaseline ?? frontBaselineSnapshot
+        let name = trimmed.isEmpty ? (setupLayout == .sideDisplay ? "外接大屏工位" : "MacBook 正对工位") : trimmed
+        guard let front = draftFrontBaseline, setupLayout == .facingCamera || draftWorkBaseline != nil,
+              !calibrating && countdownSeconds == 0 else {
+            notice = "请先完成这个工位的坐姿采集。"
+            return
+        }
+        let work = setupLayout == .facingCamera ? front : draftWorkBaseline
 
         // Distinguish editing an existing scene (by ID) vs creating a new scene (never silently overwrite duplicate names).
         if let editID = editingSceneID, let idx = scenes.firstIndex(where: { $0.id == editID }) {
@@ -537,11 +569,12 @@ final class AppCoordinator: ObservableObject {
                 return
             }
             let backup = scenes[idx]
-            let updated = PostureScene(id: editID, name: name, layout: deskLayout, frontBaseline: front, workBaseline: work, createdAt: backup.createdAt)
+            let updated = PostureScene(id: editID, name: name, layout: setupLayout, frontBaseline: front, workBaseline: work, createdAt: backup.createdAt)
             scenes[idx] = updated
             do {
-                try persistScenes()
+                try persistScenes(active: updated.id)
                 applySceneState(updated)
+                draftLayout = nil
                 editingSceneID = nil
                 onboardingCompleted = true
                 panels?.movePetToControlScreen()
@@ -555,11 +588,12 @@ final class AppCoordinator: ObservableObject {
                 notice = "已有同名场景「\(name)」，请修改名称避免覆盖旧工位。"
                 return
             }
-            let created = PostureScene(name: name, layout: deskLayout, frontBaseline: front, workBaseline: work)
+            let created = PostureScene(name: name, layout: setupLayout, frontBaseline: front, workBaseline: work)
             scenes.append(created)
             do {
-                try persistScenes()
+                try persistScenes(active: created.id)
                 applySceneState(created)
+                draftLayout = nil
                 editingSceneID = nil
                 onboardingCompleted = true
                 panels?.movePetToControlScreen()
@@ -572,7 +606,16 @@ final class AppCoordinator: ObservableObject {
     }
 
     func calibrate() {
-        if deskLayout == .sideDisplay {
+        guard !calibrating, countdownSeconds == 0 else { return }
+        if !onboardingCompleted {
+            page = .desk
+            onboardingStep = 3
+            if draftFrontBaseline == nil || setupLayout == .facingCamera {
+                calibrateFrontStep()
+                return
+            }
+        }
+        if setupLayout == .sideDisplay {
             startGuidedCalibration(target: .work, delaySeconds: 3)
         } else {
             beginCalibration(window: 1.5, target: .front)
@@ -580,10 +623,12 @@ final class AppCoordinator: ObservableObject {
     }
 
     func calibrateFrontStep() {
+        guard countdownSeconds == 0 else { return }
         beginCalibration(window: 1.5, target: .front)
     }
 
     func calibrateWorkStep(delaySeconds: Int = 3) {
+        guard onboardingCompleted || draftFrontBaseline != nil else { return }
         startGuidedCalibration(target: .work, delaySeconds: delaySeconds)
     }
 
@@ -614,17 +659,33 @@ final class AppCoordinator: ObservableObject {
         tick(delaySeconds)
     }
 
-    func completeOnboarding() {
-        if draftFrontBaseline != nil || draftWorkBaseline != nil {
-            saveDraftSceneAndComplete()
-        } else {
-            onboardingCompleted = true
-            panels?.movePetToControlScreen()
+    func skipOnboarding() {
+        cancelCalibration()
+        editingSceneID = nil
+        draftLayout = nil
+        draftFrontBaseline = nil
+        draftWorkBaseline = nil
+        notice = ""
+        onboardingCompleted = true
+        page = .today
+    }
+
+    func chooseLayout(_ layout: DeskLayout) {
+        guard layout != setupLayout else { return }
+        cancelCalibration()
+        draftLayout = layout
+        draftWorkBaseline = nil
+        draftFrontBaseline = nil
+        if draftSceneName == "外接大屏工位" || draftSceneName == "MacBook 正对工位" {
+            draftSceneName = layout == .sideDisplay ? "外接大屏工位" : "MacBook 正对工位"
         }
     }
 
     func reopenOnboarding(newScene: Bool = false) {
         cancelCalibration()
+        page = .desk
+        draftLayout = nil
+        notice = ""
         onboardingStep = 1
         if newScene {
             editingSceneID = nil
@@ -654,61 +715,60 @@ final class AppCoordinator: ObservableObject {
         machine.reset(); apply(PostureUpdate(.uncalibrated))
         calibratingTarget = target
         let boundSceneID = activeSceneID
-        let stepLayout: DeskLayout = (target == .front) ? .facingCamera : deskLayout
+        let stepLayout: DeskLayout = (target == .front) ? .facingCamera : setupLayout
         samples = []
         if let (frame, time) = lastSample, now - time < 1, frame.isCalibratable(for: stepLayout) { samples.append(frame) }
         calibrating = true
         notice = target == .front
-            ? "第 1 步：正对摄像头保持挺直，正在锁人体比例尺…"
-            : "第 2 步：保持正常看主屏的挺直姿势，正在锁工作基准…"
+            ? "看向摄像头，自然坐直约 1.5 秒…"
+            : "看着主屏，保持坐直约 1.5 秒…"
         camera.setRate(6)
         let id = calibrationID
         DispatchQueue.main.asyncAfter(deadline: .now() + window) { [weak self] in
             guard let self, self.calibrating, self.calibrationID == id, self.activeSceneID == boundSceneID else { return }
             let result = CalibrationMath.baseline(self.samples, layout: stepLayout)
             self.cancelCalibration()
-            if let result {
-                if target == .front {
-                    self.draftFrontBaseline = result
-                    self.frontBaselineSnapshot = result
-                    if self.deskLayout == .facingCamera {
-                        self.draftWorkBaseline = result
-                        self.baseline = result
-                        self.secondaryBaseline = nil
-                        self.baselineSnapshot = result
-                    } else if self.baseline == nil {
-                        self.baseline = result
-                        self.baselineSnapshot = result
-                    } else {
-                        self.secondaryBaseline = result
-                    }
-                    self.notice = self.deskLayout == .sideDisplay
-                        ? "✅ 第 1 步正脸比例尺已锁定！现在点第 2 步，转向外接大屏再定一下。"
-                        : "✅ 已锁定正对摄像头基准！"
-                } else {
-                    self.draftWorkBaseline = result
-                    self.baseline = result
-                    self.secondaryBaseline = self.draftFrontBaseline ?? self.frontBaselineSnapshot
-                    self.baselineSnapshot = result
-                    self.notice = "✅ 第 2 步正常看屏基准已锁定！可以起个名字保存场景。"
-                }
-                if let primary = self.baseline, let data = try? JSONEncoder().encode(primary) {
-                    self.defaults.set(data, forKey: "baseline")
-                }
-                if self.onboardingCompleted, let boundSceneID,
-                   let idx = self.scenes.firstIndex(where: { $0.id == boundSceneID }) {
-                    self.scenes[idx].layout = self.deskLayout
-                    if target == .front { self.scenes[idx].frontBaseline = result }
-                    if target == .work || self.deskLayout == .facingCamera { self.scenes[idx].workBaseline = result }
-                    do { try self.persistScenes() } catch { self.storageNotice = "校准已应用，但场景档案暂未写入磁盘。" }
-                }
-                if self.audible { self.audio.effect("parry") }
-            } else {
+            guard let result else {
                 self.notice = target == .front
                     ? "没能看清双眼，请正脸面对摄像头再试一次。"
-                    : "画面中未稳定识别到人脸，请确保摄像头能拍到你的侧脸后重试。"
+                    : "请确保摄像头能拍到你的侧脸，再试一次。"
+                return
+            }
+            self.applyCalibration(result, target: target)
+        }
+    }
+
+    func applyCalibration(_ result: CalibrationBaseline, target: CalibrationTarget) {
+        if !onboardingCompleted {
+            // Keep the current workstation live until the user saves this draft.
+            if target == .front {
+                draftFrontBaseline = result
+                if setupLayout == .facingCamera { draftWorkBaseline = result }
+            } else {
+                draftWorkBaseline = result
+            }
+            notice = setupLayout == .sideDisplay && draftWorkBaseline == nil
+                ? "已记住正脸。接下来转向平时看的屏幕。"
+                : "坐姿已采集，点「保存工位」后生效。"
+        } else {
+            if target == .front { frontBaselineSnapshot = result }
+            if target == .work || deskLayout == .facingCamera || baseline == nil {
+                baseline = result
+                baselineSnapshot = result
+            }
+            secondaryBaseline = deskLayout == .sideDisplay ? frontBaselineSnapshot : nil
+            notice = "已更新当前坐姿基准。"
+            if let primary = baseline, let data = try? JSONEncoder().encode(primary) {
+                defaults.set(data, forKey: "baseline")
+            }
+            if let index = scenes.firstIndex(where: { $0.id == activeSceneID }) {
+                scenes[index].layout = deskLayout
+                if target == .front { scenes[index].frontBaseline = result }
+                if target == .work || deskLayout == .facingCamera { scenes[index].workBaseline = result }
+                do { try persistScenes() } catch { storageNotice = "校准已应用，但工位暂未保存。" }
             }
         }
+        if audible { audio.effect("parry") }
     }
 
     private func cancelCalibration() {
@@ -723,24 +783,53 @@ final class AppCoordinator: ObservableObject {
     func resumeBattery() { batteryOverride = true; reconcile() }
     func retry() { camera.resetConfiguration(); failed = false; reconcile() }
     func openPacks() { NSWorkspace.shared.open(audio.packs) }
-    func simulate() { showCrit(.slouch, demo: true) }
+    func simulate() {
+        showCrit(.slouch, demo: true)
+    }
     func toggleControlPanel() { panels?.toggleControlPanel() }
     func setControlPanelVisible(_ visible: Bool) { camera.setPreviewBoost(visible) }
 
-    private func showCrit(_ cause: CritiqueReason, demo: Bool) {
+    func showCrit(_ cause: CritiqueReason, demo: Bool) {
+        guard !demo || !reminderVisible else { return }
         toastID += 1
-        reason = cause; simulated = demo; shakenAt = Date()
-        subtitle = audio.feedback("crit", audible: audible)
+        reminderVisible = true
+        confirmingBreak = false
+        reminderError = ""
+        reason = cause
+        previewStarted = demo ? Date() : nil
+        if !demo {
+            shakenAt = Date()
+            subtitle = audio.feedback("crit", audible: audible)
+        }
         panels?.showCritique(intensity: alertIntensity)
         if demo {
             let id = toastID
-            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 7.5) { [weak self] in
                 if self?.toastID == id { self?.dismissToast() }
             }
         }
     }
-    func dismissToast() { toastID += 1; simulated = false; panels?.hideCritique() }
-    func correct() { dismissToast(); calibrate() }
+    func dismissToast() {
+        toastID += 1
+        panels?.hideCritique()
+        reminderVisible = false
+        confirmingBreak = false
+        previewStarted = nil
+    }
+    func truceFromReminder() {
+        guard reminderVisible, !simulated else { return }
+        dismissToast()
+        if truceUntil == nil { toggleTruce() }
+    }
+    func correct() {
+        guard reminderVisible, !simulated else { return }
+        dismissToast()
+        panels?.showControlPanel()
+        page = .desk
+        // The last frame is likely the very posture we just flagged. Wait for
+        // an explicit, upright sample before replacing a saved baseline.
+        notice = "自然坐直后，再点校准。原来的工位会保留到采集成功。"
+    }
     private func save() {
         lastSave = Date()
         do { try stats?.save() } catch { storageNotice = "积分暂未保存，请检查磁盘空间与文件夹权限。" }

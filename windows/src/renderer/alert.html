@@ -2,23 +2,44 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <link rel="stylesheet" href="styles.css" />
-    <title>坐姿警报</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="alert.css" />
+    <title>大鹅督察 · 坐姿提醒</title>
   </head>
-  <body class="alert">
-    <main class="alertCard">
-      <small>HONKSPINE / 坐姿警报</small>
-      <h1>大鹅盯上你了</h1>
-      <p id="message">轻轻收下巴，放松肩膀。</p>
-      <label for="charge">挺直充能</label
-      ><progress id="charge" max="2" value="0"></progress>
-      <div class="buttons">
-        <button data-act="straight">我现在很直</button
-        ><button data-act="bribe">花 10 XP 贿赂（5 分钟）</button
-        ><button data-act="truce">休战 30 分钟</button
-        ><button data-act="dismiss">先放过我 · Esc</button>
-      </div>
-      <output id="notice" aria-live="polite"></output>
+  <body hidden>
+    <main role="alertdialog" aria-labelledby="cue" aria-describedby="message">
+      <header>
+        <img src="../../assets/goose.png" alt="" />
+        <div>
+          <div class="byline"><b id="tag">大鹅提醒</b><span id="shortCaption"></span></div>
+          <h1 id="cue">轻轻坐直</h1>
+          <p id="message">腰背慢慢挺起，肩膀放松。</p>
+        </div>
+        <button class="close" data-act="dismiss" aria-label="关闭本次提醒" title="关闭本次提醒">×</button>
+      </header>
+      <section>
+        <div class="readout">
+          <label id="hint" for="charge">坐直保持 2 秒，自动解除</label>
+          <strong id="time">0.0 / 2 秒</strong>
+        </div>
+        <progress id="charge" max="2" value="0"></progress>
+        <div class="actions" id="actions">
+          <button data-act="dismiss">跳过这次 <kbd>Esc</kbd></button>
+          <button data-act="truce">休战 30 分钟</button>
+          <button data-act="calibrate">重新校准</button>
+        </div>
+        <div class="actions" id="preview" hidden>
+          <span>模拟恢复，不扣分</span>
+          <button data-act="dismiss">结束预览</button>
+        </div>
+        <footer>
+          <output id="notice" aria-live="polite"></output>
+          <button class="skip" data-act="confirmBreak" id="request" disabled>免提醒 5 分钟 · 花 10 XP ›</button>
+          <button class="skip" data-act="cancelBreak" id="cancel" hidden>取消</button>
+          <button class="skip" data-act="bribe" id="bribe" hidden>确认花 10 XP</button>
+        </footer>
+      </section>
+      <p id="caption"></p>
     </main>
     <script type="module" src="alert.js"></script>
   </body>

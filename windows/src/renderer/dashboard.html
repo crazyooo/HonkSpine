@@ -13,9 +13,13 @@
         <img src="../../assets/goose.png" alt="" />
         <div><h1>大鹅指挥台</h1><small>HONKSPINE</small></div>
       </div>
+      <nav aria-label="指挥台">
+        <button data-tab="today" aria-current="page">今日</button>
+        <button data-tab="desk">工位</button>
+        <button data-tab="ranking">排行</button>
+        <button data-tab="settings">设置</button>
+      </nav>
       <div class="toolbar">
-        <button id="eyes">开启摄像头</button>
-        <button id="pause">休战 30 分钟</button>
         <button id="report" class="mint">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3" y="3" width="18" height="18" rx="3" />
@@ -33,7 +37,7 @@
     </header>
     <main class="columns">
       <section aria-label="坐姿与提醒">
-        <article>
+        <article class="monitor">
           <div class="heading">
             <h2>坐姿监测</h2>
             <span id="status" role="status">准备中</span>
@@ -51,85 +55,157 @@
             </div>
             <span id="cameraMsg" role="status"></span>
           </div>
+          <div class="identity">
+            <button id="openScene" class="link" title="切换或校准工位">去校准工位 →</button>
+            <span id="live"></span>
+          </div>
           <div id="meters"></div>
+          <div id="steps">
+            <span><b>10 秒</b>偏离预警</span>›
+            <span><b>25 秒</b>大鹅提醒</span>›
+            <span><b>2 秒</b>坐直解除</span>
+          </div>
           <p id="reason" role="status"></p>
           <div class="privacy">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6Z M8 12l3 3 5-6"/>
-            </svg>画面只在本机处理，分享时也不会带上。
+            </svg>画面只在本机处理，战报不含画面。
+          </div>
+          <div class="monitorActions">
+            <button id="eyes">开启摄像头</button>
+            <button id="pause">休战 30 分钟</button>
           </div>
         </article>
-        <article class="rest">
-          <div>
-            <h2>15 秒颈椎操</h2>
-            <p id="exerciseHelp">保持舒适，按提示缓慢转头。</p>
-          </div>
-          <button id="exercise">开始舒展</button>
-        </article>
-        <details class="options">
-          <summary>提醒与启动设置</summary>
-          <label><input type="checkbox" id="corner" />使用角落弹窗</label>
-          <label><input type="checkbox" id="startup" />开机启动</label>
-          <label><input type="checkbox" id="sound" />启用音效与语音</label>
-          <button id="voices">打开自定义语音目录</button>
-        </details>
       </section>
-      <section aria-label="今日挑战与天梯">
-        <article class="challenge">
-          <div class="heading">
-            <h2>今日最长连击</h2>
-            <b id="badge">工位小鹅</b>
-          </div>
-          <div class="record">
-            <strong id="best">00:00</strong>
-            <div>
-              <strong id="dayXP">0 XP</strong>
-              <span id="compare"></span>
+      <section aria-label="指挥台功能" class="pages">
+        <div id="today" class="page">
+          <article class="challenge">
+            <div class="heading">
+              <h2><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 4h12v5a6 6 0 0 1-12 0Zm0 2H2v2q0 4 5 4m11-6h4v2q0 4-5 4m-5 3v5M7 21h10"/>
+              </svg>今日最长连击</h2>
+              <b id="badge">工位小鹅</b>
             </div>
-          </div>
-          <div class="track">
-            <progress id="badgeProgress" aria-label="下一称号进度" max="60" value="0"></progress>
-            <p id="goal"></p>
-          </div>
-          <div class="stats">
-            <span>当前连击 <b id="streak">00:00</b></span>
-            <span>招架 <b id="parries">0</b> 次</span>
-            <span id="xp">0 XP 可用</span>
-          </div>
-        </article>
-        <article class="calibrate">
-          <div class="heading">
-            <h2>工位校准</h2>
-            <select id="scenes" aria-label="已保存工位">
-              <option value="">新建工位</option>
-            </select>
-          </div>
-          <div class="setup">
-            <button id="upright">① 采集标准坐姿</button>
-            <button id="slouch">② 采集塌腰坐姿</button>
-            <input id="sceneName" maxlength="32" aria-label="工位名" placeholder="工位名称" />
-            <button id="saveScene">③ 保存工位</button>
-          </div>
-          <output id="calStatus">坐直后采集，再示范一次塌腰。</output>
-          <button id="side" class="link">＋ 添加另一视角基准</button>
-        </article>
-        <article id="ladder">
-          <div class="heading">
-            <h2>大鹅天梯</h2>
-            <select id="board" aria-label="排行榜范围">
-              <option value="local">单机排行</option>
-              <option value="daily">全服日榜</option>
-              <option value="weekly">全服周榜</option>
-              <option value="room">好友房</option>
-            </select>
-          </div>
-          <div class="identity">
-            <b id="hero">Lv. 1</b>
-            <button class="link" id="manageRoom">联机与好友房</button>
-          </div>
-          <output id="boardMsg"></output>
-          <ol id="rank"></ol>
-        </article>
+            <div class="record">
+              <strong id="best">00:00</strong>
+              <div>
+                <strong id="dayXP">0 XP</strong>
+                <span id="compare"></span>
+              </div>
+            </div>
+            <div class="track">
+              <progress id="badgeProgress" aria-label="下一称号进度" max="60" value="0"></progress>
+              <p id="goal"></p>
+            </div>
+            <div class="stats">
+              <span>当前连击 <b id="streak">00:00</b></span>
+              <span>招架 <b id="parries">0</b> 次</span>
+              <span id="xp">0 XP 可用</span>
+            </div>
+          </article>
+          <article class="reminders" id="reminders">
+            <div class="heading">
+              <h2><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 21h4"/>
+              </svg>提醒方式</h2>
+              <button id="preview" class="link" title="在当前屏幕模拟一次，不播放声音">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 4 13 8-13 8z"/></svg>静音预览
+              </button>
+            </div>
+            <div class="modes" role="group" aria-label="提醒方式">
+              <button id="full" aria-pressed="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/>
+                </svg>全屏提醒
+              </button>
+              <button id="corner" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="15" rx="2"/><path d="M13 19v-7h9"/></svg>角落提醒
+              </button>
+            </div>
+            <p class="fine" id="reminderHelp"></p>
+          </article>
+          <article class="rest">
+            <div>
+              <h2><svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="5" r="3"/><path d="M3 7q1 5 6 5v4l-3 5M21 7q-1 5-6 5v4l3 5M9 16h6"/>
+              </svg>15 秒颈椎操</h2>
+              <p id="exerciseHelp">跟着大鹅慢慢转头，量力而行。</p>
+            </div>
+            <button id="exercise">开始舒展</button>
+          </article>
+        </div>
+        <div id="desk" class="page" hidden>
+          <article class="calibrate">
+            <div class="heading">
+              <h2>工位校准</h2>
+              <select id="scenes" aria-label="已保存工位">
+                <option value="">新建工位</option>
+              </select>
+            </div>
+            <p class="fine" id="viewName">正对摄像头，让脸和双肩都入镜。</p>
+            <output id="calStatus" role="status"></output>
+            <div class="step">
+              <b>1</b>
+              <div><h3>自然坐直</h3><p>看向平时办公的屏幕，保持约 2 秒。</p></div>
+              <button id="upright">采集坐直</button>
+            </div>
+            <div class="step">
+              <b>2</b>
+              <div><h3>示范塌腰</h3><p>轻轻放低身体，保持约 2 秒。</p></div>
+              <button id="slouch">采集塌腰</button>
+            </div>
+            <div class="step">
+              <b>3</b>
+              <input id="sceneName" maxlength="32" aria-label="工位名" placeholder="给工位起个名字" />
+              <button id="saveScene">保存工位</button>
+            </div>
+            <div class="identity">
+              <button id="side" class="link">＋ 添加另一视角</button>
+              <button id="discardScene" class="link" hidden>放弃修改</button>
+            </div>
+            <p class="fine">同时用两块屏幕时，可以转向另一块再采集一次，最后一起保存。</p>
+          </article>
+        </div>
+        <div id="ranking" class="page" hidden>
+          <article id="ladder">
+            <div class="heading">
+              <h2>大鹅天梯</h2>
+              <select id="board" aria-label="排行榜范围">
+                <option value="local">单机排行</option>
+                <option value="daily">全服日榜</option>
+                <option value="weekly">全服周榜</option>
+                <option value="room">好友房</option>
+              </select>
+            </div>
+            <div class="identity">
+              <b id="hero">Lv. 1</b>
+              <button class="link" id="manageRoom">联机与好友房</button>
+            </div>
+            <output id="boardMsg"></output>
+            <ol id="rank" tabindex="0" aria-label="榜单"></ol>
+            <button class="link" id="reloadBoard">刷新排行</button>
+          </article>
+        </div>
+        <div id="settings" class="page" hidden>
+          <article class="options">
+            <h2>声音与启动</h2>
+            <label>音效与语音<input type="checkbox" id="sound" /></label>
+            <button class="link" id="voices">打开自定义语音目录 ↗</button>
+            <p class="fine">把提醒放进 crit，表扬放进 praise。支持 MP3、WAV、OGG 和 M4A。</p>
+            <label>开机启动<input type="checkbox" id="startup" /></label>
+          </article>
+          <article class="shortcuts">
+            <h2>快捷操作</h2>
+            <p>开关指挥台 <kbd>Ctrl + Alt + C</kbd></p>
+            <p>休战或恢复 <kbd>Ctrl + Alt + P</kbd></p>
+            <p>开关摄像头 <kbd>Ctrl + Alt + E</kbd></p>
+            <p>跳过全屏提醒 <kbd>Esc</kbd></p>
+          </article>
+          <article class="rest">
+            <div><h2>联机与隐私</h2><p id="networkStatus"></p></div>
+            <button id="editNetwork">管理联机</button>
+          </article>
+        </div>
       </section>
     </main>
 

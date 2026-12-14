@@ -69,8 +69,8 @@ cat > "$contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>HonkSpine</string>
 <key>CFBundleDisplayName</key><string>大鹅督察</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.0</string>
-<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>0.5.0</string>
+<key>CFBundleVersion</key><string>5</string>
 <key>CFBundleURLTypes</key><array><dict>
 <key>CFBundleURLName</key><string>com.honkspine.desktop.invitation</string>
 <key>CFBundleURLSchemes</key><array><string>honkspine</string></array>

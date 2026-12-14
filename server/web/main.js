@@ -11,7 +11,7 @@ const panel = $('#panel');
 const notice = $('#notice');
 const release = $('#release').href;
 const isOfficial = release === 'https://github.com/crazyooo/HonkSpine/releases/latest';
-const version = '0.4.0';
+const version = '0.5.0';
 const isMobile = matchMedia('(pointer:coarse)').matches && !/Windows/.test(navigator.userAgent);
 let surface, noticeTimer, pendingInvite;
 
@@ -40,7 +40,7 @@ function close() {
   surface?.abort();
   pendingInvite = null;
   if (dialog.open) dialog.close();
-  if (/^#(play|poster|stickers|download|room=|duel=|report=)/.test(location.hash))
+  if (/^#(play|poster|stickers|download|preview|room=|duel=|report=)/.test(location.hash))
     history.replaceState(null, '', location.pathname + location.search);
 }
 
@@ -89,6 +89,86 @@ async function send(card, file) {
 }
 all('[data-share-site]').forEach(b => b.onclick = () => showCard(site));
 
+function desktopPreview(initial) {
+  const signal = display(`
+    <div class="demo">
+      <span class="overline">HONKSPINE · 桌面版预览</span>
+      <h2 id="modal-title">大鹅会怎么提醒你？</h2>
+      <div class="demo-tabs" role="group" aria-label="切换桌面演示">
+        <button data-demo="desk">指挥台</button>
+        <button data-demo="full">全屏提醒</button>
+        <button data-demo="corner">角落提醒</button>
+      </div>
+      <div class="demo-screen">
+        <a href="/console.png" target="_blank" rel="noopener" aria-label="打开指挥台原图">
+          <img src="/console.png" alt="指挥台示例。左侧开启摄像头和校准工位，右侧查看今日连击、选择提醒方式、开始颈椎操。">
+        </a>
+        <div class="demo-shade" hidden>
+          <div class="demo-alert">
+            <div>
+              <img src="/goose.png" alt="">
+              <div><b>大鹅提醒</b><strong>下巴往回收</strong><span>让头回到肩膀上方，眼睛平视。</span></div>
+            </div>
+            <label for="demo-meter">坐直保持 2 秒，自动解除</label>
+            <progress id="demo-meter" value="0" max="2"></progress>
+            <button id="demo-recover">模拟坐直 2 秒</button>
+          </div>
+        </div>
+      </div>
+      <p id="demo-hint" role="status"></p>
+      <div class="duo">
+        <a class="btn primary" href="#download">下载桌面版</a>
+        <button class="btn" id="demo-copy">复制预览链接</button>
+      </div>
+    </div>`, true);
+  const frame = $('.demo-screen'), shade = $('.demo-shade');
+  const meter = $('#demo-meter'), recover = $('#demo-recover'), hint = $('#demo-hint');
+  const tabs = all('[data-demo]');
+  let mode, animation;
+  function show(name) {
+    cancelAnimationFrame(animation);
+    mode = name;
+    frame.dataset.mode = name;
+    for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.demo === name));
+    meter.value = 0;
+    recover.textContent = '模拟坐直 2 秒';
+    recover.removeAttribute('aria-disabled');
+    shade.hidden = name === 'desk';
+    $('a', frame).inert = name !== 'desk';
+    hint.textContent = {
+      desk:'点图片看大图。切到「全屏提醒」或「角落提醒」试一试。网页演示不用摄像头。',
+      full:'所有屏幕一起提醒。桌面版坐直 2 秒自动收起，也能按 Esc 跳过。这里仅模拟，不开摄像头。',
+      corner:'小卡片留在角落，打字不会被打断。点「模拟坐直」试一试，不用开摄像头。'
+    }[name];
+  }
+  for (const tab of tabs) tab.onclick = () => {
+    show(tab.dataset.demo);
+    history.replaceState(null, '', '#preview' + (mode === 'desk' ? '' : '=' + mode));
+  };
+  recover.onclick = () => {
+    if (recover.hasAttribute('aria-disabled')) return;
+    recover.setAttribute('aria-disabled', 'true');
+    recover.textContent = '很好，保持一下…';
+    const start = performance.now();
+    const tick = now => {
+      if (signal.aborted) return;
+      meter.value = (now - start) / 1000;
+      if (meter.value < 2) animation = requestAnimationFrame(tick);
+      else {
+        tabs.find(tab => tab.dataset.demo === mode).focus({ preventScroll: true });
+        shade.hidden = true;
+        $('a', frame).inert = false;
+        hint.textContent = '坐直了，提醒已收起！点上方的提醒方式可以再试一次。';
+      }
+    };
+    animation = requestAnimationFrame(tick);
+  };
+  signal.addEventListener('abort', () => cancelAnimationFrame(animation), { once:true });
+  $('#demo-copy').onclick = () => copy('这只鹅一出现，你是不是也坐直了？不用开摄像头，点这里试试。\n' +
+    origin + '/#preview' + (mode === 'desk' ? '' : '=' + mode));
+  show(initial || 'desk');
+}
+
 function downloads(invite = pendingInvite) {
   display(`<span class="overline">HONKSPINE · FREE</span>
     <h2 id="modal-title">领一只大鹅回工位</h2>
@@ -98,6 +178,7 @@ function downloads(invite = pendingInvite) {
       <a class="btn download-item" id="win"><svg class="icon"><use href="#art-win-icon"/></svg><span>下载 Windows 安装版<small>Windows 10 / 11 · x64 · EXE</small></span><svg class="icon"><use href="#art-download"/></svg></a>
       <a class="btn download-item" id="portable"><svg class="icon"><use href="#art-win-icon"/></svg><span>Windows 免安装版<small>直接运行 · 粘贴房码加入 · x64</small></span><svg class="icon"><use href="#art-download"/></svg></a>
     </div>
+    <a class="plain" id="try-desktop" href="#preview">先看看大鹅怎么提醒我 →</a>
     <button class="plain" id="copy-download">复制下载链接，发到电脑</button>
     <div class="under"><p class="note">个人开源项目，安装包未做商业签名或 Apple 公证。请确认下载来源和文件校验值后再安装。</p>
     <a class="plain" id="all-releases" rel="noopener" target="_blank">版本说明与文件校验值 ↗</a></div>`);
@@ -116,6 +197,7 @@ function downloads(invite = pendingInvite) {
   }
   const copyLink = $('#copy-download');
   if (invite) {
+    $('#try-desktop').hidden = true;
     $('#download-intro').textContent = '安装后，在指挥台点「邀朋友」，粘贴邀请并确认加入 ' + invite.code + '。';
     copyLink.textContent = '复制邀请到电脑 · ' + invite.code;
   } else if (isMobile) {
@@ -468,6 +550,8 @@ document.addEventListener('visibilitychange', () => {
 function handleLink() {
   const hash = location.hash;
   pendingInvite = null;
+  const demo = hash.match(/^#preview(?:=(full|corner))?$/);
+  if (demo) { desktopPreview(demo[1]); return; }
   if (hash === '#play') { startScreen(); return; }
   if (hash === '#poster') { showCard(site); return; }
   if (hash === '#stickers') {

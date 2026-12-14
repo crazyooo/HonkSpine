@@ -22,8 +22,8 @@
   <meta name="twitter:image" content="__PUBLIC_URL__/social.png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/headline.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css">
-  <script type="module" src="/main.js"></script>
+  <link rel="stylesheet" href="/styles.css?v=0.5.0">
+  <script type="module" src="/main.js?v=0.5.0"></script>
 </head>
 <body id="top">
   <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -112,6 +112,7 @@
           <button data-phase="focus" aria-pressed="true"><i>01</i><span><strong>坐直，给鹅攒装备。</strong>先用摄像头校准自然坐姿。连击 5 分钟戴墨镜，15 分钟戴皇冠，30 分钟亮光环。</span></button>
           <button data-phase="warn" aria-pressed="false"><i>02</i><span><strong>驼背了，还有机会。</strong>驼背 10 秒，大鹅开始倒计时。持续到 25 秒就要挨嘎。开会怕吵？可以静音或只留角落提醒。</span></button>
           <button data-phase="parry" aria-pressed="false"><i>03</i><span><strong>赶在它开口前，坐直！</strong>预警时挺直并保持 2 秒，完成极限招架。累了就让大鹅休战，站起来走走。</span></button>
+          <a class="plain preview-link" href="#preview">看看指挥台，试试两种提醒 →</a>
         </div>
       </div>
     </section>
@@ -178,7 +179,8 @@
       <div><span class="overline">04 / FAQ</span><h2>先问问鹅。</h2></div>
       <div>
         <details><summary>用摄像头，画面会传出去吗？</summary><p>桌面版在本机分析画面，单机就能玩。联机后会向所选服务器发送玩家标识、验证信息、昵称、分数、连击、状态和房间信息。网页反应赛只测按键或触摸速度，不申请摄像头权限。</p></details>
-        <details><summary>拿到好友邀请，怎么加入？</summary><p>在电脑上点开邀请并选择「用桌面版打开」，核对房码和公开范围后再加入。也可以到指挥台的「联机」里粘贴整段邀请。拿到房码的人都能查看房间和参与，请只发给想邀请的人。</p></details>
+        <details><summary>写到一半，不想被打断怎么办？</summary><p>在「今日」选「角落提醒」，打字时也能看见提示。点「静音预览」可以先试，不会扣分。想暂时离开，可以直接选「休战 30 分钟」。<a href="#preview=corner">在网页试试看 →</a></p></details>
+        <details><summary>拿到好友邀请，怎么加入？</summary><p>在电脑上点开邀请并选择「用桌面版打开」，核对房码和公开范围后再加入。也可以在指挥台点「邀朋友」，粘贴整段邀请。拿到房码的人都能查看房间和参与，请只发给想邀请的人。</p></details>
         <details><summary>战报里有我的名字或房码吗？</summary><p>战报图片和链接只带日期、今日 XP、最长连击和两项次数。邀请卡会带房码，别把它当公开战报发。网页版反应赛成绩单独分享，不会给桌面版加分。</p></details>
         <details><summary>多少钱？能在手机上用吗？</summary><p>桌面版免费开源，支持 Apple 芯片的 macOS 14 及以上版本、Windows 10 和 11 的 x64 电脑。手机可以玩反应赛、看排行榜、保存海报和转发邀请。</p></details>
         <details><summary>我有外接屏，怎么校准？</summary><p>Mac 版选择外接大屏，正对摄像头校准一次，再自然转向主屏校准。Windows 版先采集标准和塌腰坐姿，再添加另一视角。换位置或调整镜头后，重新校准并保存工位。身体不舒服就停下来休息，大鹅只提供游戏提醒。</p></details>

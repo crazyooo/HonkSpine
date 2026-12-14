@@ -25,7 +25,7 @@ STYLE = """
 
 
 def static_preview(route):
-    name = route.request.url.removeprefix(PREVIEW_URL)
+    name = route.request.url.removeprefix(PREVIEW_URL).partition('?')[0]
     if name == '':
         template = (WEB / 'index.html').read_text(encoding='utf-8')
         markup = template.replace('__GOOSE_ART__', (WEB / 'goose.svg').read_text(encoding='utf-8'))

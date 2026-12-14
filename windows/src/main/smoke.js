@@ -1,4 +1,4 @@
-import { app, nativeImage } from 'electron';
+import { app, BrowserWindow, nativeImage } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -48,11 +48,48 @@ async function checkMascot() {
     throw Error('Desktop pet or local SVG missing');
 }
 
-export async function runSmoke(directory, dashboard, pet) {
+async function checkPreview() {
+  for (let i = 0; i < 100 && document.body.hidden; i++)
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  const s = await window.goose.state();
+  if (document.body.hidden || !s.reminder?.preview || !document.getElementById('actions').hidden ||
+      document.querySelector('main').getBoundingClientRect().bottom > window.innerHeight)
+    throw Error('Preview missing, showing real actions, or clipped');
+  for (const action of ['truce', 'bribe', 'calibrate'])
+    await window.goose.action(action);
+  const after = await window.goose.state();
+  if (after.balance !== s.balance || after.settings.pauseUntil || after.camera || !after.reminder?.preview)
+    throw Error('Preview triggered a real action');
+}
+
+async function checkReminder() {
+  for (let i = 0; i < 100 && document.body.hidden; i++)
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  const state = await window.goose.state();
+  const byId = (id) => document.getElementById(id);
+  const pending = !!state.reminder?.confirming;
+  for (let i = 0; i < 100 && byId('bribe').hidden === pending; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  await document.fonts.ready;
+  if (document.body.hidden || !state.reminder || state.reminder.preview ||
+      byId('actions').hidden || byId('bribe').hidden === pending ||
+      byId('request').disabled !== (state.balance < 10) ||
+      byId('charge').value !== 1.2 || !byId('cue').innerText)
+    throw Error('Reminder balance, controls or progress incorrect');
+  for (const el of document.querySelectorAll('main, button, #charge, #notice, #message')) {
+    if (!el.getClientRects().length) continue;
+    const box = el.getBoundingClientRect();
+    if (box.left < 0 || box.right > window.innerWidth || box.top < 0 || box.bottom > window.innerHeight)
+      throw Error('Clipped reminder: ' + (el.id || el.tagName) + ' ' + JSON.stringify(box));
+  }
+  return byId('cue').textContent;
+}
+
+export async function runSmoke(directory, dashboard, pet, isolated) {
   const snap = async (win, name) => {
     if (process.env.HONKSPINE_SMOKE_SCREENSHOTS !== '1') return;
-    await win.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
-    const shot = await win.webContents.capturePage();
+    await new Promise((resolve) => setTimeout(resolve, 240));
+    const shot = await win.webContents.capturePage(undefined, { stayHidden: true });
     fs.writeFileSync(path.join(directory, name + '.png'), shot.toPNG());
   };
   const result = path.join(directory, 'result.json');
@@ -64,6 +101,47 @@ export async function runSmoke(directory, dashboard, pet) {
     await snap(dashboard, 'invite');
     await dashboard.webContents.executeJavaScript("document.getElementById('friendsClose').click()");
     await snap(dashboard, 'dashboard');
+    if (isolated.tray.isDestroyed()) throw Error('Tray unavailable');
+    isolated.enterAwaySleep();
+    await run(dashboard, async () => {
+      const close = document.getElementById('eyes');
+      for (let i = 0; i < 60 && close.hidden; i++)
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      const before = await window.goose.state();
+      if (before.camera || before.phase !== 'sleep' || close.hidden || close.textContent !== '关闭摄像头')
+        throw Error('Missing close button while asleep');
+      close.click();
+      const after = await window.goose.state();
+      if (after.settings.eyes || after.camera || after.phase !== 'closed' || document.querySelector('video').srcObject)
+        throw Error('Closing a sleeping camera must never restart capture');
+    });
+    if (JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8')).eyes !== false)
+      throw Error('Camera off preference missing');
+    for (const page of ['desk', 'ranking', 'settings', 'today']) {
+      const valid = await dashboard.webContents.executeJavaScript(`
+        document.querySelector('[data-tab="${page}"]').click();
+        !document.getElementById('${page}').hidden &&
+          document.querySelectorAll('.page:not([hidden])').length === 1 &&
+          document.documentElement.scrollWidth <= window.innerWidth`);
+      if (!valid) throw Error('Invalid navigation or horizontal overflow: ' + page);
+      await snap(dashboard, page);
+    }
+    for (const mode of ['corner', 'full']) {
+      await dashboard.webContents.executeJavaScript(`window.goose.action('corner', ${mode === 'corner'})`);
+      await dashboard.webContents.executeJavaScript("window.goose.action('preview')");
+      const alert = BrowserWindow.getAllWindows().find((w) => w !== dashboard && w !== pet && !w.isDestroyed());
+      if (!alert) throw Error('Preview did not open');
+      await run(alert, checkPreview);
+      await snap(alert, mode);
+      if (mode === 'corner') {
+        await alert.webContents.executeJavaScript("document.querySelector('.close').click()");
+      } else {
+        await alert.webContents.executeJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+      }
+      for (let i = 0; i < 50 && !alert.isDestroyed(); i++)
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      if (!alert.isDestroyed()) throw Error('Could not close ' + mode + ' preview');
+    }
     const png = await run(dashboard, checkReport);
     const image = nativeImage.createFromDataURL(png);
     const { width, height } = image.getSize();
@@ -72,8 +150,63 @@ export async function runSmoke(directory, dashboard, pet) {
     await snap(dashboard, 'share');
     await run(pet, checkMascot);
     await snap(pet, 'pet');
+    const original = dashboard.getSize();
+    dashboard.setSize(700, 540);
+    await dashboard.webContents.executeJavaScript("document.getElementById('shareSheet').close()");
+    for (const page of ['desk', 'ranking', 'settings', 'today']) {
+      const fits = await dashboard.webContents.executeJavaScript(
+        'document.querySelector("[data-tab=' + page + ']").click(); document.documentElement.scrollWidth <= innerWidth');
+      if (!fits) throw Error('Narrow window overflow on ' + page);
+    }
+    await snap(dashboard, 'compact');
+    dashboard.setSize(...original);
+
+    // Real (non-preview) windows, no camera and no real score data. Exercise
+    // the same preload, confirmation and persistence paths as the installer.
+    const { reminders, stats, machine, broadcast, subtitle } = isolated;
+    machine.recovery = 1.2;
+    subtitle('抬头，让脖子歇一会儿。'.repeat(10));
+    const cases = [
+      ['高低肩', '两肩放平'], ['缩脖', '放松肩膀'], ['歪头', '把头摆正'],
+      ['塌腰', '轻轻坐直'], ['乌龟颈', '下巴往回收'],
+    ];
+    for (const [index, [reason, cue]] of cases.entries()) {
+      if (index === 1) stats.addXP(20, new Date());
+      if (index === 3) subtitle('肩膀轻轻放松。');
+      reminders.show(index !== 3, reason);
+      broadcast();
+      const alert = BrowserWindow.getAllWindows().find((w) => w !== dashboard && w !== pet && !w.isDestroyed());
+      if (!alert || await run(alert, checkReminder) !== cue) throw Error('Incorrect cue: ' + reason);
+      await alert.webContents.executeJavaScript("window.goose.action('bribe')");
+      if (stats.balance !== (index ? 20 : 0)) throw Error('Charged without explicit confirmation');
+      if (index === 0) await snap(alert, 'insufficient');
+      if (index === 3) await snap(alert, 'reminder');
+      if (index === 4) {
+        await snap(alert, 'reminder-corner');
+        await alert.webContents.executeJavaScript("window.goose.action('confirmBreak')");
+        await run(alert, checkReminder);
+        await snap(alert, 'confirm');
+        await alert.webContents.executeJavaScript("window.goose.action('cancelBreak')");
+        await run(alert, checkReminder);
+        if (stats.balance !== 20) throw Error('Charged after cancelling');
+        await alert.webContents.executeJavaScript("window.goose.action('confirmBreak')");
+        await run(alert, checkReminder);
+        await alert.webContents.executeJavaScript("document.getElementById('bribe').click()");
+      } else {
+        await alert.webContents.executeJavaScript("document.querySelector('#actions button').click()");
+      }
+      for (let i = 0; i < 100 && !alert.isDestroyed(); i++)
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      if (!alert.isDestroyed() || reminders.current) throw Error('Active reminder after dismissal');
+    }
+    const stored = JSON.parse(fs.readFileSync(path.join(directory, 'stats.json'), 'utf8'));
+    if (stats.balance !== 10 || stored.spentXP !== 10 || !(stored.bribeUntil > Date.now()))
+      throw Error('Confirmed break not saved exactly once');
+    isolated.tray.destroy();
     fs.writeFileSync(result, JSON.stringify({
       ok: true, dashboard: true, preload: true, offlineInvite: true, poster: [width, height], pet: true,
+      navigation: true, isolatedPreview: true, fiveCues: true, confirmedBreak: true,
+      tray: true, sleepCameraOff: true,
     }));
     app.exit(0);
   } catch (error) {

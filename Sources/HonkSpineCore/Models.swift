@@ -119,7 +119,7 @@ public enum Sensitivity: String, CaseIterable, Codable {
 public enum AlertIntensity: String, CaseIterable, Codable {
     case fullscreen, corner
     public var label: String {
-        switch self { case .fullscreen: return "全屏震动"; case .corner: return "角落弹窗" }
+        switch self { case .fullscreen: return "全屏提醒"; case .corner: return "角落提醒" }
     }
 }
 
@@ -151,6 +151,16 @@ public enum CritiqueReason: String {
     case tilt = "歪头斜靠"
     case hunchedNeck = "缩脖驼背"
     case unevenShoulders = "高低肩歪坐"
+
+    public var guidance: (title: String, detail: String) {
+        switch self {
+        case .slouch: return ("轻轻坐直", "腰背慢慢挺起，肩膀放松。")
+        case .forward: return ("下巴往回收", "让头回到肩膀上方，眼睛平视。")
+        case .tilt: return ("把头摆正", "双眼看平，放松脖子。")
+        case .hunchedNeck: return ("放松肩膀", "肩膀轻轻下沉，给脖子留点空间。")
+        case .unevenShoulders: return ("两肩放平", "身体回到正中，放松两边肩膀。")
+        }
+    }
 }
 public enum PostureEvent: Equatable { case critique(CritiqueReason), recovered, perfectParry }
 public struct PostureUpdate {
