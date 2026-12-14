@@ -34,7 +34,15 @@ import {
 import { PostureStateMachine, StretchExercise } from '../core/stateMachine.js';
 import { StatsStore, levelFor } from '../core/statsStore.js';
 import { ScenesStore } from '../core/scenesStore.js';
-import { localBoard, battleReport } from '../core/leaderboard.js';
+import { localBoard } from '../core/leaderboard.js';
+import {
+  codeForServer,
+  dailyBadge,
+  incomingInvitation,
+  roomPacket,
+} from '../core/sharing.js';
+import { exportImage, preparePacket } from './shareActions.js';
+import { isolatedProfile, runSmoke } from './smoke.js';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -49,6 +57,7 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 const root = path.resolve(import.meta.dirname, '../..');
+const smokeProfile = isolatedProfile();
 const dataDir = app.getPath('userData');
 function read(name, fallback) {
   try {
@@ -64,6 +73,9 @@ function write(name, value) {
   fs.renameSync(dest + '.tmp', dest);
 }
 const machine = new PostureStateMachine();
+let pendingInvitation = incomingInvitation(process.argv);
+let openPacket = null;
+let packetSerial = 0;
 let settings,
   stats,
   scenes,
@@ -96,6 +108,25 @@ function saveStats() {
 function saveSettings() {
   write('settings.json', settings);
 }
+function onlineProfile(value) {
+  return {
+    server: serverOrigin(value.server),
+    nickname: Array.from(String(value.nickname || '').trim()).slice(0, 20).join('') || '工位小鹅',
+    share: value.share === true,
+  };
+}
+function applyOnlineProfile(profile, enabled) {
+  const next = { ...settings, ...profile, online: enabled, privacyChosen: true };
+  write('settings.json', next);
+  if (next.server !== settings.server) {
+    stats.resetServerClock();
+    client.invalidateClock();
+    dirty = true;
+  }
+  settings = next;
+  onlineError = '';
+  broadcast();
+}
 function nowSec() {
   return performance.now() / 1000;
 }
@@ -117,9 +148,8 @@ function phase() {
   if (!cameraAllowed()) return settings.eyes ? 'sleep' : 'closed';
   return machine.phase;
 }
-function snapshot() {
-  const at = new Date(),
-    day = stats.day(at);
+function snapshot(at = new Date()) {
+  const day = stats.day(at);
   const board = localBoard(settings.nickname, day.xp, at);
   const account = accounts[settings.server];
   return {
@@ -147,6 +177,7 @@ function snapshot() {
       perfectParries: day.perfectParries,
       critiques: day.critiques,
     },
+    badge: dailyBadge(day.longestStreak),
     yesterday: stats.yesterdayAt(at),
     board,
     room: account?.room_code || '',
@@ -269,10 +300,15 @@ function observe(frame) {
   }
   if (machine.phase === 'good') {
     const before = levelFor(stats.data.totalXP);
+    const badge = dailyBadge(stats.day(at).longestStreak);
     stats.record(result.goodSeconds, at);
     dirty ||= result.goodSeconds > 0;
-    if (levelFor(stats.data.totalXP) > before) effect('levelup', '升级啦！');
-  } else stats.breakStreak();
+    if (badge.next && stats.day(at).longestStreak >= badge.target) {
+      effect('badge', '今日解锁「' + badge.next + '」！去晒战报吧。');
+    } else if (levelFor(stats.data.totalXP) > before) effect('levelup', '升级啦！');
+  } else if (!['grace', 'warning'].includes(machine.phase)) {
+    stats.breakStreak();
+  }
   if (result.event) {
     stats.event(result.event, at);
     dirty = true;
@@ -332,16 +368,12 @@ async function heartbeat() {
 }
 function onlineStats() {
   const at = new Date();
-  const s = snapshot();
   return {
-    level: s.level,
-    total_xp: Math.floor(stats.data.totalXP),
-    today_xp: Math.floor(stats.onlineDayXP(at)),
-    streak_seconds: s.streak,
-    longest_streak: Math.floor(s.day.longestStreak),
-    critiques: s.day.critiques,
-    perfect_parries: s.day.perfectParries,
-    status: mapOnlineStatus(s.phase),
+    ...stats.onlineDay(at),
+    level: levelFor(stats.data.totalXP),
+    total_xp: Math.floor(stats.balance),
+    streak_seconds: Math.floor(stats.streak),
+    status: mapOnlineStatus(phase()),
   };
 }
 async function action(sender, name, value) {
@@ -434,47 +466,60 @@ async function action(sender, name, value) {
       saveSettings();
       break;
     case 'onlineSettings': {
-      const origin = serverOrigin(value.server);
-      const nickname =
-        String(value.nickname || '工位小鹅')
-          .trim()
-          .slice(0, 20) || '工位小鹅';
-      Object.assign(settings, {
-        server: origin,
-        nickname,
-        online: !!value.online,
-        share: !!value.share,
-      });
-      onlineError = '';
-      saveSettings();
+      applyOnlineProfile(onlineProfile(value), value.online === true);
       await heartbeat();
-      break;
+      return { ...settings, onlineError };
     }
+    case 'takeInvitation': {
+      const invite = pendingInvitation;
+      pendingInvitation = null;
+      return invite;
+    }
+    case 'checkInvitation':
+      try {
+        return { code: codeForServer(value, settings.server) };
+      } catch (error) {
+        return { error: error.message };
+      }
     case 'board':
       return client.board(value);
+    case 'enableAndJoin':
+    case 'enableAndCreate':
     case 'create':
     case 'join':
     case 'leave': {
-      const code = await client.room(name, value);
-      if (name === 'create') clipboard.writeText(code);
+      const firstUse = name === 'enableAndJoin' || name === 'enableAndCreate';
+      const command = firstUse ? (name === 'enableAndJoin' ? 'join' : 'create') : name;
+      const consent = firstUse ? onlineProfile(value) : null;
+      const code = await client.room(command, firstUse ? value.input : value, consent);
+      if (consent) applyOnlineProfile(consent, true);
+      if (command === 'create')
+        clipboard.writeText(roomPacket(settings.server, code).text);
       broadcast();
+      if (command !== 'leave') void heartbeat();
       return code;
     }
     case 'poke':
       await client.poke(value);
       break;
-    case 'report': {
-      const s = snapshot();
-      clipboard.writeText(
-        battleReport({
-          nickname: settings.nickname,
-          level: s.level,
-          day: s.day,
-          rank: s.board.findIndex((r) => r.self) + 1,
-        })
-      );
-      break;
+    case 'prepareShare': {
+      const at = new Date();
+      openPacket = { ...preparePacket(value, snapshot(at), at), id: ++packetSerial };
+      return openPacket;
     }
+    case 'copyText':
+      if (!openPacket || openPacket.id !== value) throw Error('请重新打开分享预览。');
+      clipboard.writeText(openPacket.text);
+      return true;
+    case 'copyInvite':
+    case 'copyCode': {
+      const invite = preparePacket('room', snapshot(), new Date());
+      clipboard.writeText(name === 'copyCode' ? invite.code : invite.text);
+      return true;
+    }
+    case 'copyImage':
+    case 'saveImage':
+      return exportImage(ui.dashboard, name, value);
     default:
       throw Error('未知操作。');
   }
@@ -492,7 +537,7 @@ async function start() {
     startup: false,
     nickname: '工位小鹅',
     online: false,
-    share: true,
+    share: false,
     server: defaultServer,
     ...read('settings.json', {}),
   };
@@ -500,6 +545,10 @@ async function start() {
   accounts = encryptedAccounts
     ? JSON.parse(safeStorage.decryptString(Buffer.from(encryptedAccounts, 'base64')))
     : {};
+  // v0.3 saved share=true even for users who only toggled the camera.
+  // Preserve existing online choices, but never opt new players in by default.
+  if (!settings.privacyChosen && !settings.online && !Object.keys(accounts).length)
+    settings.share = false;
   stats = new StatsStore(read('stats.json', {}));
   scenes = new ScenesStore(read('scenes.json', {}));
   loadDraft();
@@ -513,9 +562,16 @@ async function start() {
     },
     getSettings: () => settings,
     getStats: onlineStats,
+    applyServerClock: (key, offset) => {
+      const corrected = stats.correctServerClock(key, offset);
+      dirty ||= corrected;
+      return corrected;
+    },
     onHeartbeat: (result) => {
       if (result?.day_key) {
-        stats.syncServerDay(result.day_key, result.accepted_today_xp);
+        // A break may have debited XP while the request was in flight.
+        // A server acknowledgement must never refill the local score.
+        stats.syncServerDay(result.day_key, 0, result.tz_offset_hours);
         dirty = true;
       }
     },
@@ -575,6 +631,10 @@ async function start() {
     action(event.sender, name, value)
   );
   ui.initWindows(settings.petPosition, broadcast);
+  if (smokeProfile) {
+    await runSmoke(smokeProfile, ui.dashboard, ui.pet);
+    return;
+  }
   const unpackedIcon = path.join(
     root.replace(/app\.asar$/, 'app.asar.unpacked'),
     'assets',
@@ -636,8 +696,13 @@ async function start() {
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => {
-    if (ui.dashboard) ui.showDashboard();
+  app.on('second-instance', (_event, argv) => {
+    const invite = incomingInvitation(argv);
+    if (invite) pendingInvitation = invite;
+    if (ui.dashboard) {
+      ui.showDashboard();
+      if (invite) ui.send(ui.dashboard, 'effect', { type: 'invitation' });
+    }
   });
   app.on('before-quit', () => {
     ui.allowQuit();
@@ -648,6 +713,11 @@ else {
     .whenReady()
     .then(start)
     .catch((e) => {
+      if (smokeProfile) {
+        fs.writeFileSync(path.join(smokeProfile, 'result.json'), JSON.stringify({ ok: false, error: e.message }));
+        app.exit(1);
+        return;
+      }
       dialog.showErrorBox('HonkSpine 启动失败', e.message);
       app.quit();
     });

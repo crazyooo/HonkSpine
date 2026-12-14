@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let coordinator = AppCoordinator()
     private var item: NSStatusItem?
     private var lockFD: Int32 = -1
+    private var pendingInvitation: URL?
 
     private func acquireSingleInstanceLock() -> Bool {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -39,6 +40,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item?.button?.action = #selector(toggle)
         coordinator.statusChanged = { [weak self] in self?.item?.button?.title = $0 }
         coordinator.start()
+        if let url = pendingInvitation {
+            pendingInvitation = nil
+            DispatchQueue.main.async { [weak self] in self?.coordinator.openInvitation(url) }
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard urls.count == 1, let url = urls.first, url.scheme?.lowercased() == "honkspine" else { return }
+        if item == nil { pendingInvitation = url }
+        else { coordinator.openInvitation(url) }
     }
     @objc private func toggle() {
         coordinator.toggleControlPanel()

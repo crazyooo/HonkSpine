@@ -1,48 +1,62 @@
-name: Build Windows client
+name: Validate & build HonkSpine
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    branches: [main]
+  pull_request:
 
+# Artifacts are staged only. Publish both platforms and their checksums together.
 permissions:
   contents: read
 
 jobs:
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: python3 scripts/verify-version.py
+      - run: python3 -m unittest -v server/test_server.py
+      - run: node --test server/web.test.mjs
+      - name: Test a clean Docker installation
+        run: |
+          docker build -t honkspine-test server
+          docker run -d --name honkspine-test -p 127.0.0.1:18787:8787 honkspine-test
+          curl --fail --retry 6 --retry-connrefused http://127.0.0.1:18787/healthz
+          curl -fsS http://127.0.0.1:18787/ | grep -F '你一驼背'
+          curl -fsS http://127.0.0.1:18787/main.js | grep -F 'startScreen'
+          curl -fsS http://127.0.0.1:18787/social.png | cmp - server/web/social.png
+          docker stop honkspine-test
   build:
     runs-on: windows-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: windows
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: windows/package-lock.json
-      - name: Verify package version matches release tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        run: |
-          $tagVer = $env:GITHUB_REF_NAME.TrimStart('v')
-          $pkgVer = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($pkgVer -ne $tagVer) {
-            throw "windows/package.json version ($pkgVer) does not match tag ($env:GITHUB_REF_NAME)"
-          }
       - run: npm ci
       - run: npm test
       - run: node scripts/prepare-assets.mjs
       - run: npm run dist:win
-      - name: Verify packaged assets and both Windows executables
+      - name: Launch unpacked, installed and portable apps in separate test profiles
         shell: pwsh
         run: |
-          $pkgVer = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          foreach ($kind in 'Setup', 'Portable') {
-            $exe = "dist/HonkSpine-$kind-$pkgVer-x64.exe"
-            if (!(Test-Path $exe) -or (Get-Item $exe).Length -le 0) {
-              throw "Missing or empty $exe"
-            }
-          }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $setup = Get-Item "dist/HonkSpine-Setup-$version-x64.exe"
+          $portable = Get-Item "dist/HonkSpine-Portable-$version-x64.exe"
           foreach ($req in @(
             'dist/win-unpacked/HonkSpine.exe',
             'dist/win-unpacked/resources/app.asar',
@@ -50,36 +64,26 @@ jobs:
           )) {
             if (!(Test-Path $req)) { throw "Missing packaged resource: $req" }
           }
-      - uses: actions/upload-artifact@v4
+          function Test-HonkSpine([string]$Program) {
+            Write-Host "Launching $Program"
+            node scripts/smoke-test.mjs $Program
+            if ($LASTEXITCODE -ne 0) { throw "Desktop smoke failed for $Program" }
+          }
+          Test-HonkSpine 'dist/win-unpacked/HonkSpine.exe'
+          $install = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installation failed: $($install.ExitCode)" }
+          $protocol = (Get-Item -LiteralPath 'Registry::HKEY_CURRENT_USER\Software\Classes\honkspine\shell\open\command').GetValue('')
+          if ($protocol -notmatch '^"([^"]+\\HonkSpine\.exe)" -- "%1"$') {
+            throw "Missing or invalid honkspine:// registration"
+          }
+          $installed = $Matches[1]
+          Test-HonkSpine $installed
+          Test-HonkSpine $portable.FullName
+          Get-FileHash $setup.FullName, $portable.FullName -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v7
         with:
           name: HonkSpine-Windows
           path: windows/dist/HonkSpine-*-x64.exe
           if-no-files-found: error
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: HonkSpine-Windows
-          path: packages
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        shell: pwsh
-        run: |
-          $packages = @(Get-ChildItem -Path packages/HonkSpine-*-x64.exe | ForEach-Object { $_.FullName })
-          if ($packages.Count -ne 2) { throw "Expected 2 Windows executables, found $($packages.Count)" }
-          gh release view "$env:TAG" --repo "$env:GITHUB_REPOSITORY" *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create "$env:TAG" @packages --repo "$env:GITHUB_REPOSITORY" --verify-tag --generate-notes --draft
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            gh release edit "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --draft=false
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } else {
-            gh release upload "$env:TAG" @packages --repo "$env:GITHUB_REPOSITORY" --clobber
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+          compression-level: 0
+          retention-days: 14

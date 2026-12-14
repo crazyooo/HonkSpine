@@ -176,6 +176,56 @@ test('永久等级按累计经验结算，余额拒绝负数、透支与重复�
   assert.equal(resumed.balance, 5);
   assert.equal(levelFor(resumed.data.totalXP), 2);
 });
+test('花费同步扣减今日战报和服务器日榜，不能扣成负数或改写昨天', () => {
+  const s = new StatsStore();
+  const morning = new Date(2026, 11, 12, 9, 0);
+  const later = new Date(2026, 11, 12, 9, 30);
+  const next = new Date(2026, 11, 13, 9, 30);
+  s.addXP(105, morning);
+  assert.ok(s.spendXP(10, later));
+  assert.equal(s.day(later).xp, 95);
+  assert.equal(s.onlineDayXP(later), 95);
+  s.addXP(4, next);
+  assert.ok(s.spendXP(10, next));
+  assert.equal(s.day(next).xp, 0);
+  assert.equal(s.onlineDayXP(next), 0);
+  assert.equal(s.yesterdayAt(next), 95);
+  assert.equal(s.balance, 89);
+  assert.equal(s.data.totalXP, 109);
+});
+test('同一分钟先花费再得分，重启后昨日同期仍按净额结算', () => {
+  const s = new StatsStore();
+  s.addXP(105, new Date(2026, 11, 12, 9, 0));
+  assert.ok(s.spendXP(10, new Date(2026, 11, 12, 9, 30)));
+  s.record(6, new Date(2026, 11, 12, 9, 30, 6));
+  const restored = new StatsStore(copy(s.data));
+  assert.equal(restored.balance, 96);
+  assert.equal(restored.yesterdayAt(new Date(2026, 11, 13, 9, 29)), 105);
+  assert.equal(restored.yesterdayAt(new Date(2026, 11, 13, 9, 30)), 96);
+});
+test('跨服务器零点扣费，心跳和重启不会提前抹掉负数净额', () => {
+  // Put server midnight around 11 am local time in every runner time zone.
+  const midnight = new Date(2026, 11, 12, 11, 0);
+  midnight.setUTCMinutes(0);
+  const offset = (24 - midnight.getUTCHours()) % 24;
+  const s = new StatsStore({ serverOffsetHours: offset });
+  const before = new Date(+midnight - 600000);
+  const after = new Date(+midnight + 60000);
+  s.addXP(20, before);
+  assert.equal(s.onlineDayXP(before), 20);
+  assert.ok(s.spendXP(10, after));
+  assert.equal(s.onlineDayXP(after), 0);
+  s.syncServerDay(s.activeServerDayKey(after), 0, offset);
+  const restored = new StatsStore(copy(s.data));
+  const first = new Date(+after + 60000);
+  const second = new Date(+after + 120000);
+  restored.addXP(6, first);
+  assert.equal(restored.onlineDayXP(first), 0);
+  restored.addXP(5, second);
+  assert.equal(restored.onlineDayXP(second), 1);
+  assert.equal(restored.day(after).xp, 21);
+  assert.equal(restored.onlineDayXP(before), 20);
+});
 test('颈椎操奖励跨重启执行完整 30 分钟冷却，回拨时间无效', () => {
   const s = new StatsStore();
   assert.ok(s.claimStretchReward(at()));
@@ -240,9 +290,11 @@ function onlineStub() {
     accounts,
     save: () => {},
     getSettings: () => settings,
+    applyServerClock: (day, zone) => day === '2026-12-03' && zone === 8,
     getStats: () => ({
       level: 2,
       total_xp: 150,
+      day_key: '2026-12-03',
       today_xp: 30,
       streak_seconds: 12,
       longest_streak: 18,
@@ -252,6 +304,7 @@ function onlineStub() {
     }),
     onPokes: (rows) => pokes.push(...rows),
     fetcher: async (url, init) => {
+      if (url.searchParams.get('limit') === '1') return Response.json({ day_key: '2026-12-03' });
       calls.push({
         url,
         body: init.body && JSON.parse(init.body),
@@ -277,7 +330,7 @@ test('心跳仅发送白名单统计字段，64 位令牌重用并按服务器�
   assert.equal(calls[0].url.pathname, '/api/v1/heartbeat');
   assert.deepEqual(
     Object.keys(calls[0].body).sort(),
-    'auth_token critiques level longest_streak nickname perfect_parries room_code share_global status streak_seconds today_xp total_xp user_uuid'
+    'auth_token critiques day_key level longest_streak nickname perfect_parries room_code share_global status streak_seconds today_xp total_xp tz_offset_hours user_uuid'
       .split(' ')
       .sort()
   );

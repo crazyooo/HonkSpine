@@ -4,12 +4,13 @@ services:
     container_name: honkspine-server
     restart: unless-stopped
     ports:
-      - "8787:8787"
+      - "127.0.0.1:8787:8787"
     environment:
-      - PORT=8787
-      - HONK_DB_PATH=/data/honkspine.db
-      - HONK_TZ_OFFSET_HOURS=8
-      - HONK_SITE_TITLE=HonkSpine · 大鹅督察实时脊柱天梯
-      - HONK_DOWNLOAD_URL=https://github.com/crazyooo/HonkSpine
+      PORT: "8787"
+      HONK_DB_PATH: /data/honkspine.db
+      HONK_TZ_OFFSET_HOURS: "${HONK_TZ_OFFSET_HOURS:-8}"
+      HONK_SITE_TITLE: "${HONK_SITE_TITLE:-你一驼背，它就开嘎！ · 大鹅督察 HonkSpine}"
+      HONK_PUBLIC_URL: "${HONK_PUBLIC_URL:-http://127.0.0.1:8787}"
+      HONK_DOWNLOAD_URL: "${HONK_DOWNLOAD_URL:-https://github.com/crazyooo/HonkSpine/releases/latest}"
     volumes:
       - ./data:/data

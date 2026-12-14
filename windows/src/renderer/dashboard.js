@@ -1,3 +1,5 @@
+import { renderSocial, takeInvitation } from './sharing.js';
+
 const api = window.goose;
 const $ = (id) => document.getElementById(id);
 const video = $('video'),
@@ -250,7 +252,9 @@ function boardRows(rows) {
       score = document.createElement('span');
     const self = row.self || (row.user_uuid && row.user_uuid === state.self);
     li.classList.toggle('me', !!self);
-    li.textContent = String(row.nickname || '工位小鹅') + (self ? ' · 我' : '');
+    const player = document.createElement('b');
+    player.textContent = String(row.nickname || '工位小鹅') + (self ? ' · 我' : '');
+    li.append(player);
     score.textContent =
       String(
         row.xp ??
@@ -262,8 +266,9 @@ function boardRows(rows) {
       ) + ' XP';
     if (!self && row.user_uuid) {
       const button = document.createElement('button');
-      button.textContent = '📣';
+      button.textContent = '嘎';
       button.title = '嘎 ' + row.nickname + ' 一下';
+      button.setAttribute('aria-label', button.title);
       button.onclick = async () => {
         try {
           await api.action('poke', row.user_uuid);
@@ -276,20 +281,45 @@ function boardRows(rows) {
     }
     li.value = row.rank ?? i + 1;
     li.append(score);
+    if ($('board').value === 'room' && Number.isFinite(row.best_streak)) {
+      const best = Math.max(0, Math.floor(row.best_streak));
+      const status = document.createElement('small');
+      status.className = best >= 300 ? 'complete' : '';
+      status.textContent = (row.online ? '在线' : '离线') + ' · 最长 ' + clock(best) +
+        (best >= 300 ? ' · 已达标 ✓' : ' · 还差 ' + clock(300 - best));
+      li.append(status);
+    }
     list.append(li);
   }
 }
+function boardIdentity() {
+  const mode = $('board').value;
+  return JSON.stringify([
+    mode, state.room, state.settings.server, state.settings.online,
+    state.settings.nickname, state.settings.share, mode === 'local' ? state.board : null,
+  ]);
+}
 async function refreshBoard() {
+  const identity = boardIdentity();
+  const changed = boardKey !== identity;
+  boardKey = identity;
   const id = ++boardRequest,
     mode = $('board').value;
   if (mode === 'local') {
     boardRows(state.board);
-    $('boardMsg').textContent = '';
+    $('boardMsg').textContent = '与 8 位虚拟对手比今日 XP';
     return;
   }
-  $('rank').replaceChildren();
+  if (changed) {
+    $('rank').replaceChildren();
+    $('boardMsg').textContent = '正在获取最新成绩…';
+  }
   if (!state.settings.online) {
     $('boardMsg').textContent = '启用联机后可查看排行榜。';
+    return;
+  }
+  if (mode === 'room' && !state.room) {
+    $('boardMsg').textContent = '点「联机与好友房」创建或加入房间。';
     return;
   }
   try {
@@ -300,14 +330,29 @@ async function refreshBoard() {
       : (result.entries ?? result.leaderboard ?? result.players);
     if (!Array.isArray(rows)) throw Error('排行榜响应格式无法识别。');
     boardRows(rows);
-    $('boardMsg').textContent = rows.length ? '' : '暂无排行记录';
+    if (mode === 'room') {
+      const total = result.player_count ?? rows.length;
+      const done = result.finishers ?? rows.filter((r) => r.best_streak >= 300).length;
+      const tz = result.tz_offset_hours;
+      const zone = Number.isInteger(tz) ? ' · UTC' + (tz < 0 ? '' : '+') + tz : '';
+      $('boardMsg').textContent = '今日 5 分钟挑战 · ' + done + '/' + total + ' 人达标' + zone;
+    } else {
+      $('boardMsg').textContent = rows.length
+        ? state.settings.share ? '已参与全服排名' : '你未公开成绩，仅查看全服榜'
+        : '暂无排行记录';
+    }
   } catch (e) {
-    if (id === boardRequest) $('boardMsg').textContent = e.message;
+    if (id === boardRequest)
+      $('boardMsg').textContent = '榜单未更新。' + e.message.replace(/^Error invoking remote method.*?Error: /, '');
   }
 }
+function clock(seconds) {
+  return [Math.floor(seconds / 60), Math.floor(seconds % 60)]
+    .map((n) => String(n).padStart(2, '0')).join(':');
+}
 function render(s) {
-  const initial = !state;
   state = s;
+  renderSocial(s);
   $('status').textContent = names[s.phase] || s.phase;
   $('eyes').textContent = s.camera
     ? cameraFailed
@@ -315,7 +360,7 @@ function render(s) {
       : '大鹅闭眼'
     : s.phase === 'sleep'
       ? '唤醒大鹅'
-      : '开启摄像头';
+      : '大鹅睁眼';
   $('pause').textContent = s.phase === 'paused' ? '结束休战' : '休战 30 分钟';
   if (s.camera !== lastCamera) {
     lastCamera = s.camera;
@@ -327,18 +372,27 @@ function render(s) {
         s.phase === 'closed' ? '摄像头已关闭' : '摄像头已暂停';
     }
   }
+  $('cameraEmpty').hidden = s.camera;
+  $('cameraStart').disabled = !['closed', 'paused', 'sleep'].includes(s.phase);
+  $('cameraStart').textContent = s.phase === 'paused' ? '结束休战' :
+    s.phase === 'sleep' ? '唤醒大鹅' : '开启摄像头';
+  $('cameraWelcome').textContent = s.phase === 'paused'
+    ? '大鹅休战中' : s.phase === 'sleep' ? '大鹅休眠中' : '大鹅准备上岗！';
+  if (!s.camera) $('cameraMsg').textContent = '';
   $('hero').textContent = 'Lv. ' + s.level + ' · ' + s.settings.nickname;
   $('xp').textContent = s.balance + ' XP 可用';
-  $('streak').textContent = s.streak;
+  $('streak').textContent = clock(s.streak);
   $('parries').textContent = s.day.perfectParries;
+  $('badge').textContent = s.badge.title;
+  $('best').textContent = clock(s.badge.best);
+  $('dayXP').textContent = s.day.xp + ' XP';
+  $('badgeProgress').max = s.badge.target;
+  $('badgeProgress').value = s.badge.best;
+  $('goal').textContent = s.badge.next
+    ? '连击到 ' + clock(s.badge.target) + ' 解锁「' + s.badge.next + '」'
+    : '今日称号已集齐，起来活动一下吧。';
   const diff = s.day.xp - s.yesterday;
-  $('compare').textContent =
-    '今日 ' +
-    s.day.xp +
-    ' XP，比昨日同时刻' +
-    (diff >= 0 ? '多 ' : '少 ') +
-    Math.abs(diff) +
-    ' XP';
+  $('compare').textContent = '比昨日此时 ' + (diff >= 0 ? '+' : '−') + Math.abs(diff);
   $('reason').textContent = s.metrics?.reasons.join(' · ') || '';
   for (const [k] of meters) {
     const ratios = s.metrics?.ratios ?? {};
@@ -353,8 +407,9 @@ function render(s) {
   $('exerciseHelp').textContent = s.exercise || '保持舒适，按提示缓慢转头。';
   $('exercise').disabled = !!s.exercise;
   $('calStatus').textContent = s.calStatus || '坐直后采集，再示范一次塌腰。';
-  for (const id of ['upright', 'slouch', 'saveScene', 'side'])
-    $(id).disabled = s.collected;
+  for (const id of ['upright', 'slouch', 'side'])
+    $(id).disabled = s.collected || !s.camera;
+  $('saveScene').disabled = s.collected || !s.ref;
   if (s.calibrationVersion !== lastSceneVersion) {
     lastSceneVersion = s.calibrationVersion;
     $('scenes').replaceChildren(
@@ -363,29 +418,12 @@ function render(s) {
     );
     $('scenes').value = s.sceneId || '';
     $('sceneName').value =
-      s.sceneNames.find((x) => x.id === s.sceneId)?.name || '';
+      s.sceneNames.find((x) => x.id === s.sceneId)?.name ||
+      (s.sceneNames.length === 0 ? '我的工位' : '');
   }
   for (const id of ['corner', 'sound', 'startup'])
     $(id).checked = s.settings[id];
-  if (initial) {
-    $('online').checked = s.settings.online;
-    $('share').checked = s.settings.share;
-    $('nickname').value = s.settings.nickname;
-    $('server').value = s.settings.server;
-  }
-  $('room').textContent =
-    s.onlineError || (s.room ? '当前房间 ' + s.room : '尚未加入好友房');
-  const key = JSON.stringify([
-    s.room,
-    s.settings.server,
-    s.settings.online,
-    s.settings.nickname,
-    $('board').value === 'local' ? s.board : null,
-  ]);
-  if (key !== boardKey) {
-    boardKey = key;
-    void refreshBoard();
-  }
+  if (boardIdentity() !== boardKey) void refreshBoard();
 }
 $('board').onchange = refreshBoard;
 setInterval(() => {
@@ -402,35 +440,8 @@ $('saveScene').onclick = () => invoke('saveScene', $('sceneName').value);
 $('scenes').onchange = () => invoke('scene', $('scenes').value);
 for (const id of ['corner', 'sound', 'startup'])
   $(id).onchange = () => invoke(id, $(id).checked);
-$('report').onclick = async () => {
-  try {
-    await api.action('report');
-    toast('今日战报已复制');
-  } catch (e) {
-    toast(e.message);
-  }
-};
-$('connect').onclick = () =>
-  invoke('onlineSettings', {
-    online: $('online').checked,
-    server: $('server').value,
-    nickname: $('nickname').value,
-    share: $('share').checked,
-  });
-for (const id of ['create', 'join', 'leave'])
-  $(id).onclick = async () => {
-    const result = await invoke(id, $('roomCode').value);
-    if (result !== undefined) {
-      toast(
-        id === 'create'
-          ? '房间口令已复制'
-          : id === 'leave'
-            ? '已退出房间'
-            : '已加入房间'
-      );
-      void refreshBoard();
-    }
-  };
+$('cameraStart').onclick = () =>
+  state.phase === 'paused' ? invoke('pause') : $('eyes').click();
 let voiceAudio, voiceUrl;
 function clearVoice() {
   if (voiceAudio) {
@@ -444,6 +455,10 @@ function clearVoice() {
   speechSynthesis.cancel();
 }
 api.events((e) => {
+  if (e.type === 'invitation') {
+    void takeInvitation();
+    return;
+  }
   if (e.text) toast(e.text);
   if (!state?.settings.sound) return;
   const name = {
@@ -452,6 +467,7 @@ api.events((e) => {
     honk: 'honk',
     parry: 'parry',
     levelup: 'levelup',
+    badge: 'levelup',
   }[e.type];
   if (name)
     void new Audio('../../assets/' + name + '.wav').play().catch(() => {});

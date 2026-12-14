@@ -265,16 +265,7 @@ private struct MeterBar: View {
 
 struct MenuBarPopoverView: View {
     @ObservedObject var model: AppCoordinator
-
-    private static let sprites: [String: NSImage] = {
-        var result: [String: NSImage] = [:]
-        for key in ["good", "warn", "crit"] {
-            if let url = Bundle.main.url(forResource: "goose_" + key, withExtension: "png") {
-                result[key] = NSImage(contentsOf: url)
-            }
-        }
-        return result
-    }()
+    @LocalState private var preferencesExpanded = false
 
     private var statusColor: Color {
         if model.simulated || model.state == .critical { return Color(red: 0.96, green: 0.30, blue: 0.32) }
@@ -354,7 +345,7 @@ struct MenuBarPopoverView: View {
                             VStack {
                                 VStack(spacing: 6) {
                                     HStack {
-                                        Text("🧘 大鹅颈椎操 QTE").font(.system(size: 11.5, weight: .black)).foregroundStyle(Color(red: 0.36, green: 0.96, blue: 0.65))
+                                        Text("大鹅颈椎操 · \(model.stretchSeconds) / 15 秒").font(.system(size: 11.5, weight: .black)).foregroundStyle(Color(red: 0.36, green: 0.96, blue: 0.65))
                                         Spacer()
                                         if model.stretchStage != .completed {
                                             Button("退出") { model.cancelStretchGame() }
@@ -526,14 +517,32 @@ struct MenuBarPopoverView: View {
                 onboardingConsole
                     .frame(maxWidth: .infinity)
             } else {
-                mainGameConsole(s: s, prog: prog)
-                    .frame(maxWidth: .infinity)
+                ScrollView {
+                    mainGameConsole(s: s, prog: prog)
+                        .frame(maxWidth: .infinity)
+                        .padding(.trailing, 3)
+                }
+                .scrollIndicators(.automatic)
             }
         }
         .padding(18)
         .frame(width: 810, height: 664)
         .background(Color(red: 0.06, green: 0.08, blue: 0.11))
         .preferredColorScheme(.dark)
+        .sheet(item: $model.sharing) { destination in
+            switch destination {
+            case .friends:
+                FriendsSheet(lobby: model.lobby) { invite in
+                    model.sharing = .poster(.room(invite), invite.message)
+                }
+                .onDisappear {
+                    model.leaderboardOnlineTab = model.lobby.enabled
+                    model.leaderboardExpanded = model.lobby.enabled
+                }
+            case .poster(let content, let text):
+                PosterSheet(content: content, message: text, showFriends: model.showFriends)
+            }
+        }
     }
 
     @ViewBuilder
@@ -542,7 +551,7 @@ struct MenuBarPopoverView: View {
             // Header & Step progress bar
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("🦢 新手入职设置")
+                    Text("认识大鹅督察")
                         .font(.system(size: 19, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                     Spacer()
@@ -565,7 +574,7 @@ struct MenuBarPopoverView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("1. 你平时怎么看屏幕？")
                         .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                    Text("选对工位后，大鹅会自动切换对应算法——用外接大屏也能稳稳测驼背，不用强行盯摄像头。")
+                    Text("大鹅只在本机看坐姿。坐直 1 分钟拿第一枚勋章，满 5 分钟就能戴墨镜。")
                         .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.62))
 
                     layoutChoiceCard(
@@ -721,7 +730,9 @@ struct MenuBarPopoverView: View {
                     Button("跳过引导") { model.completeOnboarding() }
                         .buttonStyle(.plain)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.white.opacity(0.65))
+                    Button("有好友邀请？", action: model.showFriends)
+                        .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(GooseInk.mint)
                 }
                 Spacer()
                 if model.onboardingStep < 3 {
@@ -736,7 +747,9 @@ struct MenuBarPopoverView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(Color(red: 0.20, green: 0.80, blue: 0.52))
                 } else {
-                    Button("💾 保存场景并上岗 🦢") { model.saveDraftSceneAndComplete() }
+                    Button("保存工位，开始巡逻") { model.saveDraftSceneAndComplete() }
+                        .disabled(model.calibrating || model.countdownSeconds > 0 || model.draftFrontBaseline == nil ||
+                                  (model.deskLayout == .sideDisplay && model.draftWorkBaseline == nil))
                         .buttonStyle(.borderedProminent)
                         .tint(Color(red: 0.20, green: 0.82, blue: 0.54))
                 }
@@ -777,81 +790,14 @@ struct MenuBarPopoverView: View {
     @ViewBuilder
     private func mainGameConsole(s: GameSnapshot?, prog: (level: Int, current: Int, needed: Int)) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-                // Saved Scenes Switcher Bar
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text("已保存场景").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
-                        Spacer()
-                        Button {
-                            model.reopenOnboarding(newScene: true)
-                        } label: {
-                            Label("新建场景", systemImage: "plus.circle.fill")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(Color(red: 0.35, green: 0.92, blue: 0.64))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            if model.scenes.isEmpty {
-                                Text("暂无已存场景，点右侧「新建场景」保存工位")
-                                    .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.45))
-                            } else {
-                                ForEach(model.scenes) { scene in
-                                    let active = scene.id == model.activeSceneID
-                                    HStack(spacing: 5) {
-                                        Button {
-                                            model.selectScene(scene)
-                                        } label: {
-                                            HStack(spacing: 4) {
-                                                Image(systemName: scene.layout == .sideDisplay ? "display.2" : "laptopcomputer")
-                                                    .font(.system(size: 10))
-                                                Text(scene.name)
-                                                    .font(.system(size: 11, weight: active ? .bold : .medium))
-                                            }
-                                            .foregroundStyle(active ? .black.opacity(0.9) : .white.opacity(0.85))
-                                        }
-                                        .buttonStyle(.plain)
-
-                                        if model.scenes.count > 1 {
-                                            Button {
-                                                model.deleteScene(scene.id)
-                                            } label: {
-                                                Image(systemName: "xmark")
-                                                    .font(.system(size: 8.5, weight: .bold))
-                                                    .foregroundStyle(active ? .black.opacity(0.55) : .white.opacity(0.4))
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                    .padding(.horizontal, 9).padding(.vertical, 5)
-                                    .background(active ? Color(red: 0.24, green: 0.90, blue: 0.56) : Color.white.opacity(0.08),
-                                                in: Capsule())
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
-                .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.white.opacity(0.08), lineWidth: 1))
-
                 // Hero Goose Card
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(statusColor.opacity(0.16))
-                                .frame(width: 66, height: 66)
-                            Circle()
-                                .stroke(statusColor.opacity(0.55), lineWidth: 2)
-                                .frame(width: 66, height: 66)
-                            let spriteKey = (model.state == .critical || model.simulated) ? "crit" : (model.state == .warning ? "warn" : "good")
-                            if let img = Self.sprites[spriteKey] {
-                                Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 54, height: 54)
-                            }
-                        }
-
+                        LiveEyedGooseCanvas(angry: model.state == .critical || model.simulated,
+                                           warning: model.state == .warning, sleeping: model.state.sleeping && !model.simulated,
+                                           sunglasses: (s?.streak ?? 0) >= 300, crown: (s?.streak ?? 0) >= 900,
+                                           halo: (s?.streak ?? 0) >= 1800)
+                            .frame(width: 51, height: 51)
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Text("Lv.\(prog.level)")
@@ -912,6 +858,10 @@ struct MenuBarPopoverView: View {
                         sub: (s?.perfectParries ?? 0) > 0 ? "极限拆弹高手" : ((s?.critiques ?? 0) == 0 ? "完美零伤" : "注意护颈")
                     )
                 }
+
+                BadgeActions(seconds: s?.longestStreak ?? 0, report: model.showDailyReport, invite: model.showFriends)
+
+                leaderboardCard
 
                 // Primary Game Action (3s delayed calibration for side-display, instant for facing)
                 Button {
@@ -975,58 +925,117 @@ struct MenuBarPopoverView: View {
                     Text(model.storageNotice).font(.system(size: 11)).foregroundStyle(.orange)
                 }
 
-                // Compact Settings Card
-                VStack(alignment: .leading, spacing: 7) {
+                // Saved Scenes Switcher Bar
+                VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text("工位模式").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                        Text("已保存场景").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
                         Spacer()
-                        Picker("", selection: $model.deskLayout) {
-                            ForEach(DeskLayout.allCases, id: \.self) { Text($0.label).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                        Button {
+                            model.reopenOnboarding(newScene: true)
+                        } label: {
+                            Label("新建场景", systemImage: "plus.circle.fill")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(Color(red: 0.35, green: 0.92, blue: 0.64))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    HStack {
-                        Text("暴击烈度").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                        Spacer()
-                        Picker("", selection: $model.alertIntensity) {
-                            ForEach(AlertIntensity.allCases, id: \.self) { Text($0.label).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            if model.scenes.isEmpty {
+                                Text("暂无已存场景，点右侧「新建场景」保存工位")
+                                    .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.45))
+                            } else {
+                                ForEach(model.scenes) { scene in
+                                    let active = scene.id == model.activeSceneID
+                                    HStack(spacing: 5) {
+                                        Button {
+                                            model.selectScene(scene)
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: scene.layout == .sideDisplay ? "display.2" : "laptopcomputer")
+                                                    .font(.system(size: 10))
+                                                Text(scene.name)
+                                                    .font(.system(size: 11, weight: active ? .bold : .medium))
+                                            }
+                                            .foregroundStyle(active ? .black.opacity(0.9) : .white.opacity(0.85))
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        if model.scenes.count > 1 {
+                                            Button {
+                                                model.deleteScene(scene.id)
+                                            } label: {
+                                                Image(systemName: "xmark")
+                                                    .font(.system(size: 8.5, weight: .bold))
+                                                    .foregroundStyle(active ? .black.opacity(0.55) : .white.opacity(0.4))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                    .padding(.horizontal, 9).padding(.vertical, 5)
+                                    .background(active ? Color(red: 0.24, green: 0.90, blue: 0.56) : Color.white.opacity(0.08),
+                                                in: Capsule())
+                                }
+                            }
+                        }
                     }
-                    HStack {
-                        Text("灵敏度").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                        Spacer()
-                        Picker("", selection: $model.sensitivity) {
-                            ForEach(Sensitivity.allCases, id: \.self) { Text($0.label).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
+                .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.white.opacity(0.08), lineWidth: 1))
+
+                DisclosureGroup(isExpanded: $preferencesExpanded) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Text("工位模式").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                            Spacer()
+                            Picker("", selection: $model.deskLayout) {
+                                ForEach(DeskLayout.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                        }
+                        HStack {
+                            Text("暴击烈度").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                            Spacer()
+                            Picker("", selection: $model.alertIntensity) {
+                                ForEach(AlertIntensity.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                        }
+                        HStack {
+                            Text("灵敏度").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                            Spacer()
+                            Picker("", selection: $model.sensitivity) {
+                                ForEach(Sensitivity.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                        }
+                        HStack {
+                            Text("提醒声音").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                            Spacer()
+                            Picker("", selection: $model.audioPolicy) {
+                                ForEach(AudioPolicy.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                        }
+                        HStack(spacing: 14) {
+                            Toggle("拔电自动休眠", isOn: $model.batterySleep)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.white.opacity(0.8))
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                            Toggle(model.launchAtLoginNeedsApproval ? "开机自启(待批准)" : "开机自启",
+                                   isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(model.launchAtLoginNeedsApproval ? .orange : .white.opacity(0.8))
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                        }
                     }
-                    HStack {
-                        Text("提醒声音").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                        Spacer()
-                        Picker("", selection: $model.audioPolicy) {
-                            ForEach(AudioPolicy.allCases, id: \.self) { Text($0.label).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
-                    }
-                    HStack(spacing: 14) {
-                        Toggle("拔电自动休眠", isOn: $model.batterySleep)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.white.opacity(0.8))
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                        Toggle(model.launchAtLoginNeedsApproval ? "开机自启(待批准)" : "开机自启",
-                               isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(model.launchAtLoginNeedsApproval ? .orange : .white.opacity(0.8))
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                    }
+                    .padding(.top, 6)
+                } label: {
+                    Label("工位、提醒与开机设置", systemImage: "slider.horizontal.3")
+                        .font(.system(size: 11.5, weight: .semibold))
                 }
                 .padding(10)
                 .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
-
-                // Local NPC Shadow Leaderboard + Copy Daily Report
-                leaderboardCard
-
-                Spacer(minLength: 0)
 
                 HStack(spacing: 6) {
                     Button {
@@ -1056,15 +1065,6 @@ struct MenuBarPopoverView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
 
-                    Button {
-                        model.copyDailyReport()
-                    } label: {
-                        Label("战报", systemImage: "doc.on.clipboard")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
                     Spacer()
 
                     Button("退出") { NSApp.terminate(nil) }
@@ -1080,29 +1080,30 @@ struct MenuBarPopoverView: View {
         let localBoard = model.todayLeaderboard()
         let localMe = localBoard.first(where: \.isPlayer)
         let localAbove = localMe.flatMap { m in localBoard.first(where: { $0.rank == m.rank - 1 }) }
-        let onlineMe = model.onlineEntries.first(where: { $0.user_uuid.lowercased() == model.myUserUUIDString.lowercased() })
+        let lobby = model.lobby
+        let onlineMe = lobby.entries.first(where: { $0.user_uuid.lowercased() == lobby.playerID.lowercased() })
 
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 Button {
                     model.leaderboardExpanded.toggle()
-                    if model.leaderboardExpanded && model.leaderboardOnlineTab && model.onlineEnabled {
-                        model.refreshOnlineBoard()
+                    if model.leaderboardExpanded && model.leaderboardOnlineTab && lobby.enabled {
+                        lobby.refresh()
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Text(model.leaderboardOnlineTab ? "🌐 联机脊柱榜" : "🏆 今日天梯")
+                        Text(model.leaderboardOnlineTab ? "联机榜" : "单机日榜")
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.36))
                         if model.leaderboardOnlineTab {
                             if let onlineMe {
-                                Text("第 \(onlineMe.rank) / \(model.onlineEntries.count)")
+                                Text("第 \(onlineMe.rank) / \(lobby.playerCount)")
                                     .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                                     .padding(.horizontal, 6).padding(.vertical, 2)
                                     .background(Color(red: 0.22, green: 0.85, blue: 0.54).opacity(0.18), in: Capsule())
                                     .foregroundStyle(Color(red: 0.35, green: 0.95, blue: 0.64))
                             } else {
-                                Text(model.onlineEnabled ? "已连接" : "未联机")
+                                Text(lobby.enabled ? "已开启" : "未联机")
                                     .font(.system(size: 10, weight: .semibold))
                                     .padding(.horizontal, 6).padding(.vertical, 2)
                                     .background(Color.white.opacity(0.08), in: Capsule())
@@ -1136,7 +1137,7 @@ struct MenuBarPopoverView: View {
                     Button("联机") {
                         model.leaderboardOnlineTab = true
                         model.leaderboardExpanded = true
-                        if model.onlineEnabled { model.refreshOnlineBoard() }
+                        if lobby.enabled { lobby.refresh() }
                     }
                     .buttonStyle(.plain)
                     .font(.system(size: 10, weight: model.leaderboardOnlineTab ? .bold : .medium))
@@ -1187,113 +1188,70 @@ struct MenuBarPopoverView: View {
                             }
                         }
                     }
-                    .frame(maxHeight: 92)
+                    .frame(height: 142)
                 } else {
                     // Online Multiplayer Leaderboard + Friend Room + Poke
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Toggle("开启联机", isOn: $model.onlineEnabled)
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .toggleStyle(.switch).controlSize(.mini)
+                        HStack(spacing: 8) {
+                            Button(lobby.enabled ? "好友房与联机设置" : "开启联机 / 好友房", action: model.showFriends)
+                                .buttonStyle(.plain).foregroundStyle(GooseInk.mint)
                             Spacer()
-                            Button(model.onlineConfigExpanded ? "收起配置" : "服务器设置") {
-                                model.onlineConfigExpanded.toggle()
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(Color(red: 0.45, green: 0.82, blue: 1.0))
-
-                            if !model.onlineServerURL.isEmpty {
-                                Button("网页榜") { model.openWebLeaderboard() }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(Color(red: 0.35, green: 0.92, blue: 0.64))
-                            }
-                            Button(model.onlineSyncing ? "…" : "刷新") { model.syncOnlineNow() }
+                            Button("网页榜", action: model.openWebLeaderboard)
                                 .buttonStyle(.plain)
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.75))
+                            Button(lobby.busy ? "同步中…" : "刷新", action: lobby.sync)
+                                .buttonStyle(.plain)
+                                .disabled(lobby.busy || !lobby.enabled)
                         }
+                        .font(.system(size: 11.5, weight: .medium))
 
-                        if model.onlineConfigExpanded {
-                            VStack(alignment: .leading, spacing: 5) {
-                                TextField("服务器地址（默认 https://goose.crazymaxcode.com）", text: $model.onlineServerURL)
-                                    .textFieldStyle(.roundedBorder).font(.system(size: 11))
-                                HStack(spacing: 6) {
-                                    TextField("你的昵称", text: $model.onlineNickname)
-                                        .textFieldStyle(.roundedBorder).font(.system(size: 11))
-                                    Toggle("参与全服", isOn: $model.onlineShareGlobal)
-                                        .font(.system(size: 10.5)).toggleStyle(.checkbox)
-                                }
-                            }
-                            .padding(6)
-                            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-                        }
-
-                        // Scope / Period controls
                         HStack(spacing: 5) {
-                            onlineFilterPill("全服日榜", active: model.onlineScope == "global" && model.onlinePeriod == "today") {
-                                model.onlineScope = "global"; model.onlinePeriod = "today"; model.refreshOnlineBoard()
+                            onlineFilterPill("全服日榜", active: lobby.scope == "global" && lobby.period == "today") {
+                                lobby.changeBoard(scope: "global", period: "today")
                             }
-                            onlineFilterPill("全服周榜", active: model.onlineScope == "global" && model.onlinePeriod == "week") {
-                                model.onlineScope = "global"; model.onlinePeriod = "week"; model.refreshOnlineBoard()
+                            onlineFilterPill("全服周榜", active: lobby.scope == "global" && lobby.period == "week") {
+                                lobby.changeBoard(scope: "global", period: "week")
                             }
-                            onlineFilterPill("好友房", active: model.onlineScope == "room") {
-                                model.onlineScope = "room"; model.refreshOnlineBoard()
+                            onlineFilterPill("好友房", active: lobby.scope == "room") {
+                                lobby.changeBoard(scope: "room", period: "today")
+                                if lobby.code.isEmpty { model.showFriends() }
                             }
                             Spacer()
-                            if model.onlineScope == "room" {
-                                Button(model.onlinePeriod == "today" ? "日榜" : "周榜") {
-                                    model.onlinePeriod = (model.onlinePeriod == "today" ? "week" : "today")
-                                    model.refreshOnlineBoard()
+                            if lobby.scope == "room" {
+                                Button(lobby.period == "today" ? "看周榜" : "看日榜") {
+                                    lobby.changeBoard(scope: "room", period: lobby.period == "today" ? "week" : "today")
                                 }
                                 .buttonStyle(.plain)
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(Color(red: 1.0, green: 0.82, blue: 0.36))
+                                .foregroundStyle(GooseInk.gold)
                             }
                         }
+                        .disabled(!lobby.enabled)
 
-                        // Friend Room controls when in Room tab
-                        if model.onlineScope == "room" {
-                            if model.onlineRoomCode.isEmpty {
-                                HStack(spacing: 5) {
-                                    Button("创建好友房") { model.createOnlineRoom() }
-                                        .buttonStyle(.borderedProminent)
-                                        .tint(Color(red: 0.18, green: 0.78, blue: 0.52))
-                                        .controlSize(.mini)
-                                    TextField("输入房间码", text: $model.roomCodeInput)
-                                        .textFieldStyle(.roundedBorder).font(.system(size: 10.5))
-                                    Button("加入") { model.joinOnlineRoom() }
-                                        .buttonStyle(.bordered).controlSize(.mini)
-                                }
-                            } else {
-                                HStack(spacing: 6) {
-                                    Text("房间 \(model.onlineRoomCode)")
-                                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(Color(red: 0.36, green: 0.94, blue: 0.64))
-                                    Button("复制口令") { model.copyRoomCode() }
-                                        .buttonStyle(.bordered).controlSize(.mini)
-                                    Spacer()
-                                    Button("退房") { model.leaveOnlineRoom() }
-                                        .buttonStyle(.plain)
-                                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
-                                }
+                        if lobby.scope == "room", lobby.enabled, !lobby.code.isEmpty {
+                            HStack {
+                                Text(lobby.code)
+                                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(GooseInk.mint)
+                                Spacer()
+                                Text("\(lobby.finishers) / \(lobby.playerCount) 人完成 5 分钟挑战")
+                                    .font(.system(size: 10.5))
                             }
                         }
-
-                        if !model.onlineStatusText.isEmpty {
-                            Text(model.onlineStatusText).font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.5))
+                        if !lobby.error.isEmpty {
+                            Text(lobby.error).font(.system(size: 11)).foregroundStyle(.orange)
+                        } else if !lobby.status.isEmpty {
+                            Text(lobby.status).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.7))
                         }
 
                         ScrollView {
                             VStack(spacing: 4) {
-                                if model.onlineEntries.isEmpty {
-                                    Text("暂无联机数据，填好服务器地址并开启联机即可上榜")
+                                if lobby.entries.isEmpty {
+                                    Text(lobby.enabled ? "暂无排名" : "开启联机后，就能邀请朋友一起玩。")
                                         .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.45))
                                         .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 8)
                                 } else {
-                                    ForEach(model.onlineEntries) { row in
-                                        let isMe = row.user_uuid.lowercased() == model.myUserUUIDString.lowercased()
+                                    ForEach(lobby.entries) { row in
+                                        let isMe = row.user_uuid.lowercased() == lobby.playerID.lowercased()
                                         HStack(spacing: 5) {
                                             Text("#\(row.rank)")
                                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
@@ -1302,6 +1260,10 @@ struct MenuBarPopoverView: View {
                                             Circle()
                                                 .fill(onlineDotColor(row.status))
                                                 .frame(width: 6, height: 6)
+                                            if lobby.scope == "room", row.best_streak >= 300 {
+                                                Image(systemName: "checkmark.seal.fill").foregroundStyle(GooseInk.gold)
+                                                    .help("已完成 5 分钟挑战")
+                                            }
                                             Text(row.nickname)
                                                 .font(.system(size: 11, weight: isMe ? .bold : .regular))
                                                 .foregroundStyle(isMe ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.88))
@@ -1311,7 +1273,7 @@ struct MenuBarPopoverView: View {
                                                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                                                 .foregroundStyle(isMe ? Color(red: 0.36, green: 0.96, blue: 0.64) : .white.opacity(0.65))
                                             if !isMe {
-                                                Button("📣") { model.pokeOnlinePlayer(row.user_uuid) }
+                                                Button("📣") { lobby.poke(row.user_uuid) }
                                                     .buttonStyle(.plain)
                                                     .help("隔空嘎 TA 一下，提醒挺直腰板")
                                             }
@@ -1323,7 +1285,7 @@ struct MenuBarPopoverView: View {
                                 }
                             }
                         }
-                        .frame(maxHeight: 92)
+                        .frame(height: lobby.entries.isEmpty ? 36 : 140)
                     }
                 }
             }

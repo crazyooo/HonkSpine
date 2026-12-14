@@ -34,9 +34,11 @@ function open(page, options) {
   return win;
 }
 export function initWindows(position, notify) {
+  const area = screen.getPrimaryDisplay().workArea;
   dashboard = open('dashboard', {
-    width: 840,
-    height: 680,
+    backgroundColor: '#fffaf0',
+    width: Math.min(976, area.width),
+    height: Math.min(780, area.height),
     minWidth: 700,
     minHeight: 540,
     title: 'HonkSpine · 大鹅指挥台',
@@ -49,7 +51,6 @@ export function initWindows(position, notify) {
   });
   dashboard.on('show', notify);
   dashboard.on('hide', notify);
-  const area = screen.getPrimaryDisplay().workArea;
   const visible =
     position &&
     Number.isInteger(position.x) &&
@@ -80,6 +81,7 @@ export function initWindows(position, notify) {
   });
 }
 export function showDashboard() {
+  if (dashboard.isMinimized()) dashboard.restore();
   dashboard.show();
   dashboard.focus();
 }

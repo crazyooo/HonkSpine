@@ -2,6 +2,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 COPY app.py /app/app.py
+COPY web/ /app/web/
 RUN mkdir -p /data
 
 ENV PORT=8787

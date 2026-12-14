@@ -162,6 +162,14 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private func showPetContextMenu(event: NSEvent, in view: NSView) {
         let menu = NSMenu()
         menu.addItem(makeItem("打开 / 收起指挥台") { [weak self] in self?.toggleControlPanel() })
+        menu.addItem(makeItem("晒战报…") { [weak self] in
+            self?.showControlPanel()
+            self?.model?.showDailyReport()
+        })
+        menu.addItem(makeItem("邀朋友 / 加入好友房…") { [weak self] in
+            self?.showControlPanel()
+            self?.model?.showFriends()
+        })
         menu.addItem(makeItem("🧘 做 15 秒颈椎操 (+100 XP)") { [weak self] in
             self?.showControlPanel()
             self?.model?.startStretchGame()
@@ -203,6 +211,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         }
         model?.refreshLaunchAtLoginStatus()
         model?.setControlPanelVisible(true)
+        if control.isMiniaturized { control.deminiaturize(nil) }
         control.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

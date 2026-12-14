@@ -1,4 +1,3 @@
-import { deflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import {
   mkdir,
@@ -15,6 +14,11 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(root, 'assets');
 const skip = process.argv.includes('--skip-download');
 await mkdir(out, { recursive: true });
+
+// Keep desktop cards identical to the web version and usable while offline.
+for (const file of ['goose.png', 'goose.svg', 'poster.js', 'qr.js'])
+  await copyFile(path.join(root, '..', 'server', 'web', file), path.join(out, file));
+console.log('Copied local card renderer, QR and mascot');
 
 function wav(name, seconds, tone) {
   const rate = 22050;
@@ -50,63 +54,12 @@ await Promise.all([
   ),
 ]);
 
-function chunk(name, bytes) {
-  const data = Buffer.alloc(bytes.length + 12);
-  data.writeUInt32BE(bytes.length);
-  data.write(name, 4);
-  bytes.copy(data, 8);
-  let crc = 0xffffffff;
-  for (const byte of data.subarray(4, -4)) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++)
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-  }
-  data.writeUInt32BE(~crc >>> 0, data.length - 4);
-  return data;
-}
-
-function icon() {
-  const n = 256;
-  const stride = n * 4 + 1;
-  const pixels = Buffer.alloc(n * stride);
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const ellipse = (cx, cy, a, b) =>
-        ((x - cx) / a) ** 2 + ((y - cy) / b) ** 2 <= 1;
-      let color;
-      if (ellipse(128, 128, 123, 123)) color = [16, 32, 40];
-      if (
-        ellipse(122, 188, 83, 50) ||
-        ellipse(148, 141, 39, 72) ||
-        ellipse(148, 90, 59, 56)
-      )
-        color = [245, 250, 246];
-      if (ellipse(178, 112, 48, 16)) color = [255, 160, 62];
-      if (ellipse(134, 83, 8, 12) || ellipse(174, 82, 7, 11))
-        color = [16, 25, 30];
-      if (ellipse(136, 79, 3, 4) || ellipse(176, 78, 3, 4))
-        color = [255, 255, 255];
-      if (
-        Math.abs(x - 146) < 23 &&
-        Math.abs(y - 156) <= 3 + Math.abs(x - 146) * 0.41
-      )
-        color = [9, 116, 86];
-      if (color) pixels.set([...color, 255], y * stride + 1 + x * 4);
-    }
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(n);
-  header.writeUInt32BE(n, 4);
-  header[8] = 8;
-  header[9] = 6;
-  return Buffer.concat([
-    Buffer.from('89504e470d0a1a0a', 'hex'),
-    chunk('IHDR', header),
-    chunk('IDAT', deflateSync(pixels)),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
-const png = icon();
-await writeFile(path.join(out, 'icon.png'), png);
+// The committed transparent PNG is a 256px render of server/web/favicon.svg.
+// Windows 10/11 can load an icon whose payload is that same PNG.
+const png = await readFile(path.join(out, 'icon.png'));
+if (png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' ||
+    png.readUInt32BE(16) !== 256 || png.readUInt32BE(20) !== 256)
+  throw Error('assets/icon.png must be a 256 × 256 PNG');
 const ico = Buffer.alloc(22);
 ico.writeUInt16LE(1, 2);
 ico.writeUInt16LE(1, 4);
@@ -116,7 +69,7 @@ ico.writeUInt32LE(png.length, 14);
 ico.writeUInt32LE(22, 18);
 await writeFile(path.join(out, 'icon.ico'), Buffer.concat([ico, png]));
 console.log(
-  'Generated honk.wav, parry.wav, levelup.wav, icon.png and icon.ico'
+  'Generated honk.wav, parry.wav, levelup.wav and icon.ico'
 );
 
 const vision = path.join(root, 'node_modules', '@mediapipe', 'tasks-vision');

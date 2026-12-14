@@ -61,9 +61,6 @@ struct CritiqueToastView: View {
 
 struct FullScreenCritiqueView: View {
     @ObservedObject var model: AppCoordinator
-    private static let critGoose: NSImage? = {
-        Bundle.main.url(forResource: "goose_crit", withExtension: "png").flatMap(NSImage.init(contentsOf:))
-    }()
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 40.0)) { timeline in
@@ -111,14 +108,9 @@ struct FullScreenCritiqueView: View {
                             .stroke(Color(red: 1.0, green: 0.36, blue: 0.30).opacity(0.85), lineWidth: 3)
                             .frame(width: 162, height: 162)
                             .scaleEffect(1.0 + 0.05 * pulse)
-                        if let img = Self.critGoose {
-                            Image(nsImage: img)
-                                .resizable()
-                                .interpolation(.high)
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 142, height: 142)
-                                .rotationEffect(.degrees(gooseAngle))
-                        }
+                        LiveEyedGooseCanvas(angry: true, phase: elapsed)
+                            .frame(width: 142, height: 142)
+                            .rotationEffect(.degrees(gooseAngle))
                     }
 
                     VStack(spacing: 8) {

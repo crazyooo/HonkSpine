@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
-export const defaultServer = 'https://goose.crazymaxcode.com';
+import { codeForServer, roomCode, serverOrigin } from '../core/sharing.js';
+export { defaultServer, serverOrigin } from '../core/sharing.js';
+
 export function mapOnlineStatus(phase) {
   switch (phase) {
     case 'good':
@@ -18,25 +20,6 @@ export function mapOnlineStatus(phase) {
       return 'offline';
   }
 }
-export function serverOrigin(value) {
-  let url;
-  try {
-    url = new URL(value || defaultServer);
-  } catch {
-    throw Error('请输入完整的服务器网址。');
-  }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (
-    (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) ||
-    url.username ||
-    url.password ||
-    url.pathname !== '/' ||
-    url.search ||
-    url.hash
-  )
-    throw Error('服务器需要 HTTPS 地址，本机开发也可使用 HTTP。');
-  return url.origin;
-}
 export class OnlineClient {
   constructor({
     accounts,
@@ -45,6 +28,7 @@ export class OnlineClient {
     getStats,
     onPokes,
     onHeartbeat,
+    applyServerClock,
     fetcher = fetch,
   }) {
     Object.assign(this, {
@@ -54,9 +38,13 @@ export class OnlineClient {
       getStats,
       onPokes,
       onHeartbeat,
+      applyServerClock,
       fetcher,
     });
     this.queue = Promise.resolve();
+  }
+  invalidateClock() {
+    this.clock = null;
   }
   account(origin) {
     if (!this.accounts[origin]) {
@@ -74,17 +62,24 @@ export class OnlineClient {
     }
     return this.accounts[origin];
   }
-  run(work) {
+  run(work, roomConsent = null) {
     const s = this.getSettings();
-    if (!s.online) return Promise.reject(Error('请先启用联机并保存设置。'));
+    const online = s.online;
+    if (!online && !roomConsent) return Promise.reject(Error('请先启用联机并保存设置。'));
     const origin = serverOrigin(s.server);
-    const request = async () => {
-      if (
-        !this.getSettings().online ||
-        serverOrigin(this.getSettings().server) !== origin
-      )
+    // Only a user-confirmed room operation may run before global sync is on.
+    // A failed join leaves the device offline and never starts a heartbeat.
+    if (roomConsent && (online || roomConsent.server !== origin))
+      return Promise.reject(Error('联机设置已变更，请重新确认。'));
+    const check = () => {
+      const current = this.getSettings();
+      if (current.online !== online || serverOrigin(current.server) !== origin ||
+          current.share !== s.share || current.nickname !== s.nickname)
         throw Error('联机设置已变更。');
-      return work(origin, this.account(origin), this.getSettings());
+    };
+    const request = async () => {
+      check();
+      return work(origin, this.account(origin), roomConsent ?? this.getSettings(), check);
     };
     const result = this.queue.then(request);
     this.queue = result.catch(() => {});
@@ -105,25 +100,62 @@ export class OnlineClient {
     });
     if (!response.ok) {
       let detail = '';
+      let errJson;
       try {
-        const errJson = await response.json();
+        errJson = await response.json();
         if (typeof errJson?.error === 'string' && errJson.error.trim())
           detail = errJson.error.trim();
       } catch {}
-      throw Error(
+      const error = Error(
         detail || '服务器返回 ' + response.status + '，请检查联机设置或口令。'
       );
+      if (route === 'heartbeat' && response.status === 409 && errJson)
+        error.dayConflict = { key: errJson.day_key, offset: errJson.tz_offset_hours };
+      throw error;
     }
     return response.json();
   }
   heartbeat() {
-    return this.run(async (origin, a, s) => {
-      const result = await this.request(origin, 'heartbeat', {
-        ...this.getStats(),
-        ...a,
+    return this.run(async (origin, a, s, check) => {
+      // Equal calendar labels do not imply equal day windows. Resolve the
+      // active server's clock before the very first score, also after a switch.
+      if (this.clock?.origin !== origin) {
+        const day = await this.request(origin, 'leaderboard', null, { limit: 1 });
+        check();
+        const offset = day.tz_offset_hours ?? 8;
+        if (!this.applyServerClock(day.day_key, offset))
+          throw Error('服务器与电脑的日期不一致，请检查时间后重试。');
+        this.clock = { origin, offset };
+      }
+      const send = (stats) => this.request(origin, 'heartbeat', {
+        ...stats,
+        tz_offset_hours: this.clock.offset,
+        user_uuid: a.user_uuid,
+        auth_token: a.auth_token,
+        room_code: a.room_code,
         nickname: s.nickname,
-        share_global: s.share,
+        share_global: s.share === true,
       });
+      const initial = this.getStats();
+      let result;
+      try {
+        result = await send(initial);
+      } catch (error) {
+        check();
+        const conflict = error.dayConflict;
+        if (!conflict || !initial.day_key ||
+            (conflict.key === initial.day_key && conflict.offset === this.clock?.offset) ||
+            !this.applyServerClock(conflict.key, conflict.offset)) throw error;
+        this.clock = { origin, offset: conflict.offset };
+        // Recalculate all daily fields together. A retry is allowed only
+        // once, only for the same server and only for its reported date.
+        const corrected = this.getStats();
+        if (corrected.day_key !== conflict.key) throw error;
+        result = await send(corrected);
+      }
+      check();
+      if (result.tz_offset_hours != null && result.tz_offset_hours !== this.clock?.offset)
+        this.invalidateClock();
       if (typeof this.onHeartbeat === 'function') this.onHeartbeat(result);
       if (Array.isArray(result.pokes) && result.pokes.length)
         this.onPokes(result.pokes);
@@ -131,7 +163,7 @@ export class OnlineClient {
         Object.hasOwn(result, 'room_code') &&
         (result.room_code || '') !== a.room_code
       ) {
-        a.room_code = result.room_code || '';
+        a.room_code = result.room_code ? roomCode(result.room_code) : '';
         this.save();
       }
       return result;
@@ -143,25 +175,26 @@ export class OnlineClient {
       return this.request(origin, 'leaderboard', null, {
         period: mode === 'weekly' ? 'week' : 'today',
         scope: mode === 'room' ? 'room' : 'global',
-        user_uuid: a.user_uuid,
         room_code: mode === 'room' ? a.room_code : undefined,
       });
     });
   }
-  room(command, input) {
-    return this.run(async (origin, a, s) => {
-      const code = input?.trim().toUpperCase();
-      if (command === 'join' && !/^[A-Z0-9-]{4,20}$/.test(code || ''))
-        throw Error('请输入 4-20 位字母数字或连字符的好友房口令。');
+  room(command, input, roomConsent = null) {
+    if (roomConsent && !['create', 'join'].includes(command))
+      return Promise.reject(Error('无法识别房间操作。'));
+    return this.run(async (origin, a, s, check) => {
+      const code = command === 'join' ? codeForServer(input, origin) : '';
       const route = {
         create: 'rooms',
         join: 'rooms/join',
         leave: 'rooms/leave',
       }[command];
+      if (!['create', 'join', 'leave'].includes(command)) throw Error('无法识别房间操作。');
       const result = await this.request(origin, route, {
         user_uuid: a.user_uuid,
         auth_token: a.auth_token,
         nickname: s.nickname,
+        share_global: s.share === true,
         room_code: command === 'join' ? code : a.room_code,
       });
       const joined =
@@ -169,10 +202,11 @@ export class OnlineClient {
         result.room?.room_code ||
         (command === 'join' && code);
       if (command !== 'leave' && !joined) throw Error('服务器未返回房间口令。');
-      a.room_code = command === 'leave' ? '' : joined;
+      a.room_code = command === 'leave' ? '' : roomCode(joined);
       this.save();
+      check();
       return a.room_code;
-    });
+    }, roomConsent);
   }
   poke(target) {
     return this.run((origin, a) => {

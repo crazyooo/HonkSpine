@@ -5,14 +5,14 @@ import HonkSpineCore
 
 enum CalibrationTarget { case front, work }
 enum PetMoodBubble { case none, love, annoyed, parry, bribed, stretch }
-enum StretchStage: Int {
-    case idle = 0, tiltFirst = 1, tiltSecond = 2, lookUp = 3, completed = 4
+extension StretchStage {
     var prompt: String {
         switch self {
         case .idle: return ""
         case .tiltFirst: return "动作 1/3：头向任意一侧歪一下，保持 1 秒"
         case .tiltSecond: return "动作 2/3：很好！现在向反方向歪一下，保持 1 秒"
         case .lookUp: return "动作 3/3：下巴微抬看上方，舒展颈椎"
+        case .relax: return "动作到位！慢慢回正，放松肩膀。"
         case .completed: return "🎉 颈椎操完成！护颈能量满格！"
         }
     }
@@ -42,8 +42,10 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var petBubbleKind: PetMoodBubble = .none
     @Published private(set) var petBubbleText = ""
     @Published private(set) var petBubbleAt = Date.distantPast
-    @Published private(set) var stretchStage: StretchStage = .idle
-    @Published private(set) var stretchHoldProgress: Double = 0
+    @Published private var exercise: StretchExercise?
+    var stretchStage: StretchStage { exercise?.stage ?? .idle }
+    var stretchHoldProgress: Double { exercise?.progress ?? 0 }
+    var stretchSeconds: Int { min(15, Int(exercise?.elapsed ?? 0)) }
     @Published var petCenterOnScreen = CGPoint(x: 1200, y: 120)
     @Published private(set) var reason = CritiqueReason.slouch
     @Published private(set) var subtitle = ""
@@ -66,34 +68,36 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var launchAtLoginNeedsApproval = false
     @Published var leaderboardExpanded = false
     @Published var leaderboardOnlineTab = false
-    @Published var onlineEnabled: Bool { didSet { defaults.set(onlineEnabled, forKey: "onlineEnabled"); if onlineEnabled { syncOnlineNow() } } }
-    @Published var onlineServerURL: String { didSet { defaults.set(onlineServerURL, forKey: "onlineServerURL") } }
-    @Published var onlineNickname: String { didSet { defaults.set(onlineNickname, forKey: "onlineNickname") } }
-    @Published var onlineShareGlobal: Bool { didSet { defaults.set(onlineShareGlobal, forKey: "onlineShareGlobal") } }
-    @Published var onlineRoomCode: String { didSet { defaults.set(onlineRoomCode, forKey: "onlineRoomCode") } }
-    @Published var onlineRoomName: String { didSet { defaults.set(onlineRoomName, forKey: "onlineRoomName") } }
-    @Published var onlineScope = "global" // "global" | "room"
-    @Published var onlinePeriod = "today" // "today" | "week"
-    @Published var roomCodeInput = ""
-    @Published private(set) var onlineEntries: [OnlineBoardEntry] = []
-    @Published private(set) var onlineStatusText = ""
-    @Published private(set) var onlineSyncing = false
-    @Published var onlineConfigExpanded = false
+    @Published var sharing: ShareDestination?
+    lazy var lobby = OnlineLobby(
+        legacyID: stats?.userUUID.uuidString ?? fallbackUserUUID, defaults: defaults,
+        sample: { [weak self] day in
+            guard let self, let snap = self.stats?.onlineSnapshot(for: day) else { return nil }
+            return (snap, self.mappedOnlineStatus())
+        },
+        onPoke: { [weak self] message in
+            guard let self else { return }
+            self.shakenAt = Date()
+            self.showPetBubble(.annoyed, "📣 \(message)")
+            if self.audible { self.audio.effect("honk") }
+        },
+        onCopy: { text in
+            NSPasteboard.general.clearContents()
+            return NSPasteboard.general.setString(text, forType: .string)
+        }
+    )
     @Published var debugExpanded = false
-    var myUserUUIDString: String { stats?.userUUID.uuidString ?? fallbackUserUUID }
     var previewSession: AVCaptureSession { camera.previewSession }
     var statusChanged: ((String) -> Void)?
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let scenesFile: URL
     private let fallbackUserUUID: String
     private let camera = CameraCaptureService(), guardService = SystemGuardService(), hotkeys = GlobalHotKeyManager()
     private let audio: SoundFeedbackPlayer
-    private let online = OnlineSyncService()
     private var onlineTimer: Timer?
     private var stats: GameStatsStore?
     private var machine = PostureStateMachine(), baseline: CalibrationBaseline?, secondaryBaseline: CalibrationBaseline?
-    private var stretchHoldSince: Double?
-    private var stretchFirstSign: Double = 1
+    private var stretchStarted = 0.0
     private var lastStretchInviteAt = Date.distantPast
     private var editingSceneID: UUID?
     private var scenesLoadFailed = false
@@ -109,8 +113,9 @@ final class AppCoordinator: ObservableObject {
         (audioPolicy == .always || (audioPolicy == .headphonesOnly && guardService.headphones))
     }
 
-    init() {
-        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("HonkSpine")
+    init(defaults: UserDefaults = .standard, dataRoot: URL? = nil) {
+        self.defaults = defaults
+        let root = dataRoot ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("HonkSpine")
         scenesFile = root.appendingPathComponent("scenes.json")
         if let savedFallback = defaults.string(forKey: "fallbackUserUUID") {
             fallbackUserUUID = savedFallback
@@ -126,16 +131,10 @@ final class AppCoordinator: ObservableObject {
         audioPolicy = AudioPolicy(rawValue: defaults.string(forKey: "audio") ?? "") ?? .headphonesOnly
         alertIntensity = AlertIntensity(rawValue: defaults.string(forKey: "alertIntensity") ?? "") ?? .fullscreen
         batterySleep = defaults.object(forKey: "battery") as? Bool ?? false
-        onlineEnabled = defaults.bool(forKey: "onlineEnabled")
-        onlineServerURL = defaults.string(forKey: "onlineServerURL") ?? "https://goose.crazymaxcode.com"
-        onlineNickname = defaults.string(forKey: "onlineNickname") ?? (NSFullUserName().isEmpty ? "大鹅宿主" : NSFullUserName())
-        onlineShareGlobal = defaults.object(forKey: "onlineShareGlobal") as? Bool ?? true
-        onlineRoomCode = defaults.string(forKey: "onlineRoomCode") ?? ""
-        onlineRoomName = defaults.string(forKey: "onlineRoomName") ?? ""
         leaderboardOnlineTab = defaults.bool(forKey: "onlineEnabled")
-        onlineConfigExpanded = !defaults.bool(forKey: "onlineEnabled")
-        refreshLaunchAtLoginStatus()
+        if dataRoot == nil { refreshLaunchAtLoginStatus() }
         closed = defaults.bool(forKey: "closed")
+        if closed { state = .eyesClosed }
         truceUntil = defaults.object(forKey: "truceUntil") as? Date
         loadScenes()
         if scenes.isEmpty { onboardingCompleted = false }
@@ -178,12 +177,11 @@ final class AppCoordinator: ObservableObject {
         guardService.onChange = { [weak self] in self?.reconcile() }
         guardService.start()
         let syncTimer = Timer(timeInterval: 40, repeats: true) { [weak self] _ in
-            guard let self, self.onlineEnabled else { return }
-            self.syncOnlineNow()
+            self?.lobby.sync()
         }
         RunLoop.main.add(syncTimer, forMode: .common)
         self.onlineTimer = syncTimer
-        if onlineEnabled { syncOnlineNow() }
+        lobby.sync()
     }
 
     private func gate() -> PostureState? {
@@ -207,7 +205,7 @@ final class AppCoordinator: ObservableObject {
             wanted = enable
             generation += 1
             machine.reset(); lastSample = nil; geometry = nil; overlay = nil
-            if !enable { cameraRunning = false }
+            if !enable { cameraRunning = false; cancelStretchGame() }
             cancelCalibration()
             camera.setEnabled(enable, generation: generation)
             startedAt = nil
@@ -251,68 +249,42 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func evaluateStretch(_ frame: PostureMetrics) {
-        guard frame.reliableFace else { stretchHoldSince = nil; stretchHoldProgress = 0; return }
-        let baseRoll = baseline?.rollDeg ?? 0
-        let baseY = baseline?.faceMidY ?? 0.55
-        let rollDelta = frame.rollDeg - baseRoll
-        let passed: Bool
-        switch stretchStage {
-        case .tiltFirst:
-            passed = abs(rollDelta) >= 9.0
-            if passed { stretchFirstSign = rollDelta >= 0 ? 1 : -1 }
-        case .tiltSecond:
-            passed = (rollDelta * -stretchFirstSign) >= 9.0
-        case .lookUp:
-            passed = frame.faceMidY >= baseY + 0.032
-        default:
-            passed = false
+        let time = now
+        guard time - stretchStarted <= 60 else {
+            cancelStretchGame()
+            showPetBubble(.stretch, "先歇一歇，随时可以重新开始。")
+            return
         }
-        if passed {
-            stretchHoldSince = stretchHoldSince ?? now
-            let held = now - (stretchHoldSince ?? now)
-            stretchHoldProgress = min(1.0, held / 1.1)
-            if held >= 1.1 {
-                stretchHoldSince = nil
-                stretchHoldProgress = 0
-                if stretchStage == .tiltFirst {
-                    stretchStage = .tiltSecond
-                    if audible { audio.effect("parry") }
-                } else if stretchStage == .tiltSecond {
-                    stretchStage = .lookUp
-                    if audible { audio.effect("parry") }
-                } else if stretchStage == .lookUp {
-                    stretchStage = .completed
-                    do {
-                        let awarded = try stats?.claimStretchReward(100, cooldown: 1800, at: Date()) ?? false
-                        snapshot = stats?.snapshot(at: Date())
-                        if awarded {
-                            showPetBubble(.stretch, "颈椎操通关！+100 XP 🎁")
-                        } else {
-                            showPetBubble(.stretch, "舒展完成！冷却中本次不重复加分")
-                        }
-                    } catch {
-                        storageNotice = "颈椎操奖励写入失败，请检查磁盘与文件权限。"
-                    }
-                    if audible { audio.effect("levelup") }
-                    camera.setRate(state.sampleRate)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
-                        if self?.stretchStage == .completed { self?.stretchStage = .idle }
-                    }
-                }
-            }
-        } else {
-            stretchHoldSince = nil
-            stretchHoldProgress = max(0, stretchHoldProgress - 0.15)
+        let old = stretchStage
+        let completed = exercise?.observe(at: time, hasFace: frame.reliableFace,
+                                          rollDelta: frame.rollDeg - (baseline?.rollDeg ?? 0),
+                                          lift: frame.faceMidY - (baseline?.faceMidY ?? 0.55))
+        guard completed == true else {
+            if stretchStage != old && audible { audio.effect("parry") }
+            return
+        }
+        do {
+            let date = Date()
+            let awarded = try stats?.claimStretchReward(100, cooldown: 1800, at: date) ?? false
+            snapshot = stats?.snapshot(at: date)
+            showPetBubble(.stretch, awarded ? "颈椎操通关！+100 XP 🎁" : "舒展完成！冷却中本次不重复加分")
+        } catch {
+            storageNotice = "颈椎操奖励写入失败，请检查磁盘与文件权限。"
+        }
+        if audible { audio.effect("levelup") }
+        camera.setRate(state.sampleRate)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+            if self?.stretchStage == .completed { self?.exercise = nil }
         }
     }
 
     func startStretchGame() {
-        guard gate() == nil else { notice = "请先开启摄像头再做颈椎操。"; return }
+        guard cameraRunning, gate() == nil else { notice = "请先开启摄像头再做颈椎操。"; return }
+        guard !calibrating && countdownSeconds == 0 else { notice = "等坐姿校准结束后再做操吧。"; return }
         dismissToast()
         machine.reset()
-        stretchStage = .tiltFirst
-        stretchHoldSince = nil
-        stretchHoldProgress = 0
+        exercise = StretchExercise()
+        stretchStarted = now
         camera.setRate(6)
         showPetBubble(.stretch, "跟我一起做 15 秒颈椎操！")
     }
@@ -346,15 +318,26 @@ final class AppCoordinator: ObservableObject {
         LeaderboardEngine.todayBoard(playerXP: snapshot?.todayXP ?? 0, playerLevel: snapshot?.level ?? 1, at: date)
     }
 
-    func copyDailyReport() {
-        let nowDate = Date()
-        let snap = snapshot ?? GameSnapshot(totalXP: 0, level: 1, todayXP: 0, longestStreak: 0, critiques: 0, perfectParries: 0, streak: 0, deltaVsYesterdayAtSameTime: nil)
-        let board = todayLeaderboard(at: nowDate)
-        let text = LeaderboardEngine.dailyReportText(snapshot: snap, board: board, date: nowDate)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        notice = "📋 今日脊柱体检战报已复制到剪贴板！"
-        showPetBubble(.love, "战报已复制，快去炫耀吧！")
+    func showDailyReport() {
+        let date = Date()
+        guard let snap = stats?.snapshot(at: date) else {
+            notice = "暂时无法读取积分，未生成战报。"
+            return
+        }
+        let origin = lobby.settings.origin ?? .official
+        let board = LeaderboardEngine.todayBoard(playerXP: snap.todayXP, playerLevel: snap.level, at: date)
+        let text = LeaderboardEngine.dailyReportText(snapshot: snap, board: board, date: date, origin: origin)
+        sharing = .poster(.daily(DailyCard(snapshot: snap, date: date, origin: origin)), text)
+    }
+
+    func showFriends() {
+        sharing = .friends
+    }
+
+    func openInvitation(_ url: URL) {
+        panels?.showControlPanel()
+        lobby.prefill(url)
+        showFriends()
     }
 
     private func mappedOnlineStatus() -> String {
@@ -367,162 +350,20 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    func syncOnlineNow() {
-        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !base.isEmpty else {
-            onlineStatusText = "请先填写你的 VPS 域名或测试地址"
-            return
-        }
-        onlineSyncing = true
-        let snap = snapshot
-        online.heartbeat(
-            baseURL: base,
-            userUUID: myUserUUIDString,
-            nickname: onlineNickname,
-            level: snap?.level ?? 1,
-            totalXP: snap?.totalXP ?? 0,
-            todayXP: snap?.todayXP ?? 0,
-            streakSeconds: Int(snap?.streak ?? 0),
-            longestStreak: snap?.longestStreak ?? 0,
-            critiques: snap?.critiques ?? 0,
-            perfectParries: snap?.perfectParries ?? 0,
-            status: mappedOnlineStatus(),
-            roomCode: onlineRoomCode.isEmpty ? nil : onlineRoomCode,
-            shareGlobal: onlineShareGlobal
-        ) { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .success(let res):
-                if let latest = res.pokes.last {
-                    self.shakenAt = Date()
-                    self.showPetBubble(.annoyed, "📣 \(latest.message)")
-                    if self.audible { self.audio.effect("honk") }
-                }
-                self.refreshOnlineBoard()
-            case .failure(let err):
-                self.onlineSyncing = false
-                self.onlineStatusText = "同步失败：\(err.localizedDescription)"
-            }
-        }
-    }
-
-    func refreshOnlineBoard() {
-        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !base.isEmpty else { return }
-        if onlineScope == "room" && onlineRoomCode.isEmpty {
-            onlineEntries = []
-            onlineSyncing = false
-            onlineStatusText = "请先创建或输入房间码加入好友房"
-            return
-        }
-        onlineSyncing = true
-        online.fetchLeaderboard(baseURL: base, scope: onlineScope, period: onlinePeriod,
-                                roomCode: onlineRoomCode.isEmpty ? nil : onlineRoomCode) { [weak self] result in
-            guard let self else { return }
-            self.onlineSyncing = false
-            switch result {
-            case .success(let board):
-                self.onlineEntries = board.entries
-                if let rName = board.room_name { self.onlineRoomName = rName }
-                self.onlineStatusText = "已同步 · \(board.period == "today" ? board.day_key : board.week_key)"
-            case .failure(let err):
-                self.onlineStatusText = err.localizedDescription
-            }
-        }
-    }
-
-    func createOnlineRoom() {
-        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !base.isEmpty else { onlineStatusText = "请先填写服务器地址"; return }
-        onlineSyncing = true
-        let roomTitle = "\(onlineNickname.prefix(8))的护颈小队"
-        online.createRoom(baseURL: base, userUUID: myUserUUIDString, nickname: onlineNickname, roomName: roomTitle) { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .success(let res):
-                self.onlineRoomCode = res.room_code
-                self.onlineRoomName = res.room_name
-                self.onlineScope = "room"
-                self.onlineEnabled = true
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(res.room_code, forType: .string)
-                self.notice = "🎉 好友房已创建：\(res.room_code)（已复制，快发给朋友！）"
-                self.syncOnlineNow()
-            case .failure(let err):
-                self.onlineSyncing = false
-                self.onlineStatusText = err.localizedDescription
-            }
-        }
-    }
-
-    func joinOnlineRoom() {
-        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let code = roomCodeInput.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !base.isEmpty, !code.isEmpty else { onlineStatusText = "请填写服务器地址和房间码"; return }
-        onlineSyncing = true
-        online.joinRoom(baseURL: base, userUUID: myUserUUIDString, nickname: onlineNickname, roomCode: code) { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .success(let res):
-                self.onlineRoomCode = res.room_code
-                self.onlineRoomName = res.room_name
-                self.roomCodeInput = ""
-                self.onlineScope = "room"
-                self.onlineEnabled = true
-                self.notice = "✅ 已加入好友房「\(res.room_name)」(\(res.room_code))"
-                self.syncOnlineNow()
-            case .failure(let err):
-                self.onlineSyncing = false
-                self.onlineStatusText = err.localizedDescription
-            }
-        }
-    }
-
-    func leaveOnlineRoom() {
-        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        onlineRoomCode = ""
-        onlineRoomName = ""
-        onlineScope = "global"
-        guard !base.isEmpty else { return }
-        online.leaveRoom(baseURL: base, userUUID: myUserUUIDString) { [weak self] _ in
-            self?.refreshOnlineBoard()
-        }
-    }
-
-    func copyRoomCode() {
-        guard !onlineRoomCode.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(onlineRoomCode, forType: .string)
-        notice = "📋 好友房口令 \(onlineRoomCode) 已复制，快发给朋友！"
-    }
-
-    func pokeOnlinePlayer(_ targetUUID: String) {
-        let base = onlineServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !base.isEmpty else { return }
-        online.poke(baseURL: base, userUUID: myUserUUIDString, targetUUID: targetUUID) { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .success(let res):
-                self.notice = "📣 \(res.message ?? "已隔空嘎了 TA 一下！")"
-                if self.audible { self.audio.effect("parry") }
-            case .failure(let err):
-                self.notice = err.localizedDescription
-            }
-        }
-    }
-
     func openWebLeaderboard() {
-        guard let url = online.webBoardURL(baseURL: onlineServerURL) else {
-            notice = "请先填写你的联机服务器地址"
+        guard let origin = lobby.settings.origin else {
+            notice = "请先填写正确的联机地址。"
             return
         }
-        NSWorkspace.shared.open(url)
+        let roomURL = lobby.scope == "room" ? lobby.currentRoom?.link : nil
+        if let url = URL(string: roomURL ?? origin.value + "/#leaderboard") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     func cancelStretchGame() {
-        stretchStage = .idle
-        stretchHoldSince = nil
-        stretchHoldProgress = 0
+        guard exercise != nil else { return }
+        exercise = nil
         camera.setRate(state.sampleRate)
     }
 
@@ -567,7 +408,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func apply(_ update: PostureUpdate) {
-        let previous = state, oldLevel = snapshot?.level
+        let previous = state, oldLevel = snapshot?.level, oldBest = snapshot?.longestStreak
         state = update.state
         let date = Date()
         stats?.record(update, at: date)
@@ -590,6 +431,10 @@ final class AppCoordinator: ObservableObject {
         case nil: break
         }
         if let level = snapshot?.level, let oldLevel, level > oldLevel, audible { audio.effect("levelup") }
+        if update.state == .good, let oldBest, let best = snapshot?.longestStreak, best > oldBest,
+           DailyBadge(seconds: best) != DailyBadge(seconds: oldBest) {
+            showPetBubble(.love, "今日解锁「\(DailyBadge(seconds: best).title)」！")
+        }
         // Every 45m of continuous upright sitting, gently invite a 15s stretch break on the pet bubble.
         if let streak = snapshot?.streak, streak >= 2700,
            Date().timeIntervalSince(lastStretchInviteAt) >= 2700,
@@ -745,6 +590,7 @@ final class AppCoordinator: ObservableObject {
     func startGuidedCalibration(target: CalibrationTarget = .work, delaySeconds: Int = 3) {
         guard gate() == nil else { notice = "请先开启摄像头（如正在电池休眠请点继续使用），再进行校准。"; return }
         guard !calibrating, countdownSeconds == 0 else { return }
+        cancelStretchGame()
         calibrationID += 1
         let id = calibrationID
         calibratingTarget = target
@@ -803,6 +649,7 @@ final class AppCoordinator: ObservableObject {
     private func beginCalibration(window: Double, target: CalibrationTarget = .work) {
         guard gate() == nil else { notice = "请先恢复摄像头，再挺直坐好进行校准。"; return }
         guard !calibrating else { return }
+        cancelStretchGame()
         dismissToast()
         machine.reset(); apply(PostureUpdate(.uncalibrated))
         calibratingTarget = target

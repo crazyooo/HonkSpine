@@ -2,236 +2,142 @@ import AppKit
 import SwiftUI
 import HonkSpineCore
 
-private struct LiveEyedGooseCanvas: View {
-    let pupilOffset: CGSize
-    let blinking: Bool
-    let smiling: Bool
-    let angry: Bool
-    let warning: Bool
-    let sleeping: Bool
-    let sunglasses: Bool
-    let crown: Bool
-    let halo: Bool
-    let tiltDegrees: Double
-    let phase: Double
+/// The website, the two desktop pets and the posters share a single drawing.
+/// The transparent layers are cached once. Only the expression changes per frame.
+struct LiveEyedGooseCanvas: View {
+    var pupilOffset: CGSize = .zero
+    var blinking = false
+    var smiling = false
+    var angry = false
+    var warning = false
+    var sleeping = false
+    var sunglasses = false
+    var crown = false
+    var halo = false
+    var tiltDegrees: Double = 0
+    var phase: Double = 0
+
+    private static let layers = ["body", "face", "bill", "cap"].compactMap { name -> NSImage? in
+        guard let url = Bundle.main.url(forResource: "pet-" + name, withExtension: "png") else { return nil }
+        return NSImage(contentsOf: url)
+    }
+    static var ready: Bool { layers.count == 4 }
+    private let ink = GooseInk.ink
+    private let danger = Color(red: 0.87, green: 0.12, blue: 0.1)
+    private let rect = CGRect(x: 0, y: 0, width: 640, height: 640)
 
     var body: some View {
         Canvas { ctx, size in
-            let w = size.width
-            let h = size.height
-            let s = min(w, h) / 140.0
-            ctx.translateBy(x: (w - 140 * s) / 2, y: (h - 140 * s) / 2)
-            ctx.scaleBy(x: s, y: s)
-
-            let outline = Color(red: 0.16, green: 0.18, blue: 0.22)
-            let cream = angry
-                ? Color(red: 1.0, green: 0.90, blue: 0.88)
-                : (warning ? Color(red: 1.0, green: 0.96, blue: 0.88) : Color(red: 0.99, green: 0.98, blue: 0.94))
-            let orange = Color(red: 0.98, green: 0.56, blue: 0.16)
-            let bowGreen = Color(red: 0.12, green: 0.45, blue: 0.38)
-
-            // 30m+ Sacred golden halo behind goose
-            if halo {
-                let glow = CGRect(x: 16, y: 12, width: 108, height: 108)
-                ctx.fill(Path(ellipseIn: glow),
-                         with: .radialGradient(
-                            Gradient(colors: [Color(red: 1.0, green: 0.84, blue: 0.25).opacity(0.32), .clear]),
-                            center: CGPoint(x: 70, y: 66), startRadius: 12, endRadius: 56
-                         ))
-                ctx.stroke(Path(ellipseIn: CGRect(x: 24, y: 18, width: 92, height: 92)),
-                           with: .color(Color(red: 1.0, green: 0.84, blue: 0.28).opacity(0.65)),
-                           style: StrokeStyle(lineWidth: 2, dash: [8, 5], dashPhase: CGFloat(phase * 14)))
-            }
-
-            // Ground shadow
-            ctx.fill(Path(ellipseIn: CGRect(x: 34, y: 120, width: 72, height: 12)),
-                     with: .color(.black.opacity(0.22)))
-
-            // Feet
-            for fx in [48.0, 74.0] {
-                var foot = Path()
-                foot.move(to: CGPoint(x: fx + 6, y: 110))
-                foot.addLine(to: CGPoint(x: fx + 6, y: 121))
-                foot.addLine(to: CGPoint(x: fx - 2, y: 124))
-                foot.addLine(to: CGPoint(x: fx + 18, y: 124))
-                foot.addLine(to: CGPoint(x: fx + 12, y: 118))
-                foot.addLine(to: CGPoint(x: fx + 12, y: 110))
-                foot.closeSubpath()
-                ctx.fill(foot, with: .color(orange))
-                ctx.stroke(foot, with: .color(outline), style: StrokeStyle(lineWidth: 2.6, lineJoin: .round))
-            }
-
-            // Chubby front-facing goose body
-            let bodyRect = CGRect(x: 32, y: 68, width: 76, height: 50)
-            let bodyPath = Path(ellipseIn: bodyRect)
-            ctx.fill(bodyPath, with: .color(cream))
-            ctx.stroke(bodyPath, with: .color(outline), lineWidth: 3.4)
-
-            // Cute side wings
-            var leftWing = Path()
-            leftWing.move(to: CGPoint(x: 35, y: 82))
-            leftWing.addQuadCurve(to: CGPoint(x: 42, y: 108), control: CGPoint(x: 22, y: 96))
-            leftWing.addQuadCurve(to: CGPoint(x: 46, y: 86), control: CGPoint(x: 50, y: 100))
-            ctx.fill(leftWing, with: .color(Color(red: 0.90, green: 0.90, blue: 0.84)))
-            ctx.stroke(leftWing, with: .color(outline), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-
-            var rightWing = Path()
-            rightWing.move(to: CGPoint(x: 105, y: 82))
-            rightWing.addQuadCurve(to: CGPoint(x: 98, y: 108), control: CGPoint(x: 118, y: 96))
-            rightWing.addQuadCurve(to: CGPoint(x: 94, y: 86), control: CGPoint(x: 90, y: 100))
-            ctx.fill(rightWing, with: .color(Color(red: 0.90, green: 0.90, blue: 0.84)))
-            ctx.stroke(rightWing, with: .color(outline), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-
-            // Neck + Head group (with slight expressive tilt)
-            ctx.drawLayer { headCtx in
-                headCtx.translateBy(x: 70, y: 76)
-                headCtx.rotate(by: .degrees(tiltDegrees))
-                headCtx.translateBy(x: -70, y: -76)
-
-                // Neck column
-                let neckRect = CGRect(x: 52, y: 48, width: 36, height: 34)
-                headCtx.fill(Path(roundedRect: neckRect, cornerRadius: 14), with: .color(cream))
-                var neckEdges = Path()
-                neckEdges.move(to: CGPoint(x: 53, y: 54)); neckEdges.addLine(to: CGPoint(x: 52, y: 77))
-                neckEdges.move(to: CGPoint(x: 87, y: 54)); neckEdges.addLine(to: CGPoint(x: 88, y: 77))
-                headCtx.stroke(neckEdges, with: .color(outline), style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
-
-                // Bow tie on neck
-                var bow = Path()
-                bow.move(to: CGPoint(x: 70, y: 76))
-                bow.addLine(to: CGPoint(x: 55, y: 69)); bow.addLine(to: CGPoint(x: 55, y: 83)); bow.closeSubpath()
-                bow.move(to: CGPoint(x: 70, y: 76))
-                bow.addLine(to: CGPoint(x: 85, y: 69)); bow.addLine(to: CGPoint(x: 85, y: 83)); bow.closeSubpath()
-                headCtx.fill(bow, with: .color(bowGreen))
-                headCtx.stroke(bow, with: .color(outline), style: StrokeStyle(lineWidth: 2.0, lineJoin: .round))
-                headCtx.fill(Path(ellipseIn: CGRect(x: 66.5, y: 72.5, width: 7, height: 7)), with: .color(Color(red: 0.99, green: 0.74, blue: 0.22)))
-
-                // Round expressive front-facing head
-                let headRect = CGRect(x: 38, y: 18, width: 64, height: 54)
-                headCtx.fill(Path(ellipseIn: headRect), with: .color(cream))
-                headCtx.stroke(Path(ellipseIn: headRect), with: .color(outline), lineWidth: 3.4)
-
-                // Cheeks (blush)
-                let blushColor = angry ? Color(red: 0.98, green: 0.34, blue: 0.34).opacity(0.65)
-                                       : (smiling ? Color(red: 1.0, green: 0.48, blue: 0.62).opacity(0.60)
-                                                  : Color(red: 0.98, green: 0.68, blue: 0.56).opacity(0.45))
-                headCtx.fill(Path(ellipseIn: CGRect(x: 42, y: 47, width: 12, height: 7)), with: .color(blushColor))
-                headCtx.fill(Path(ellipseIn: CGRect(x: 86, y: 47, width: 12, height: 7)), with: .color(blushColor))
-
-                // MARK: - Live Tracking Eyes (Dual Big Expressive Eyes!)
-                let leftEyeCenter = CGPoint(x: 56, y: 40)
-                let rightEyeCenter = CGPoint(x: 84, y: 40)
-                let eyeRadius: CGFloat = 10.5
-
-                for (idx, center) in [leftEyeCenter, rightEyeCenter].enumerated() {
-                    if sleeping {
-                        // Sleeping closed U_U eyes
-                        var lid = Path()
-                        lid.move(to: CGPoint(x: center.x - 8, y: center.y + 1))
-                        lid.addQuadCurve(to: CGPoint(x: center.x + 8, y: center.y + 1), control: CGPoint(x: center.x, y: center.y + 9))
-                        headCtx.stroke(lid, with: .color(outline), style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
-                    } else if smiling {
-                        // Happy curved ^ ^ eyes
-                        var arc = Path()
-                        arc.move(to: CGPoint(x: center.x - 8, y: center.y + 2))
-                        arc.addQuadCurve(to: CGPoint(x: center.x + 8, y: center.y + 2), control: CGPoint(x: center.x, y: center.y - 8))
-                        headCtx.stroke(arc, with: .color(outline), style: StrokeStyle(lineWidth: 3.0, lineCap: .round))
-                    } else if blinking {
-                        var line = Path()
-                        line.move(to: CGPoint(x: center.x - 9, y: center.y))
-                        line.addLine(to: CGPoint(x: center.x + 9, y: center.y))
-                        headCtx.stroke(line, with: .color(outline), style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
-                    } else {
-                        // Big crisp white sclera
-                        let scleraRect = CGRect(x: center.x - eyeRadius, y: center.y - eyeRadius, width: eyeRadius * 2, height: eyeRadius * 2)
-                        headCtx.fill(Path(ellipseIn: scleraRect), with: .color(.white))
-                        headCtx.stroke(Path(ellipseIn: scleraRect), with: .color(outline), lineWidth: 2.4)
-
-                        // Pupil tracks cursor in real time!
-                        let pRadius: CGFloat = angry ? 4.3 : 5.4
-                        let px = center.x + pupilOffset.width
-                        let py = center.y + pupilOffset.height
-                        let pupilRect = CGRect(x: px - pRadius, y: py - pRadius, width: pRadius * 2, height: pRadius * 2)
-                        headCtx.fill(Path(ellipseIn: pupilRect), with: .color(angry ? Color(red: 0.72, green: 0.08, blue: 0.12) : outline))
-
-                        // Crisp catchlight dot inside pupil so eyes look truly alive
-                        headCtx.fill(Path(ellipseIn: CGRect(x: px - pRadius * 0.45, y: py - pRadius * 0.55, width: 3.0, height: 3.0)),
-                                     with: .color(.white))
-
-                        // Fierce eyebrows when warning or angry
-                        if angry || warning {
-                            var brow = Path()
-                            if idx == 0 {
-                                brow.move(to: CGPoint(x: center.x - 10, y: center.y - 11))
-                                brow.addLine(to: CGPoint(x: center.x + 8, y: center.y - (angry ? 5 : 7)))
-                            } else {
-                                brow.move(to: CGPoint(x: center.x + 10, y: center.y - 11))
-                                brow.addLine(to: CGPoint(x: center.x - 8, y: center.y - (angry ? 5 : 7)))
-                            }
-                            headCtx.stroke(brow, with: .color(outline), style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
-                        }
-                    }
-                }
-
-                // 5m+ Combo Equipment: Cool Sunglasses (semi-translucent so you still feel the eyes watching!)
-                if sunglasses && !sleeping {
-                    let leftLens = CGRect(x: 44, y: 31, width: 23, height: 17)
-                    let rightLens = CGRect(x: 73, y: 31, width: 23, height: 17)
-                    headCtx.fill(Path(roundedRect: leftLens, cornerRadius: 5), with: .color(Color.black.opacity(0.68)))
-                    headCtx.fill(Path(roundedRect: rightLens, cornerRadius: 5), with: .color(Color.black.opacity(0.68)))
-                    headCtx.stroke(Path(roundedRect: leftLens, cornerRadius: 5), with: .color(outline), lineWidth: 2.2)
-                    headCtx.stroke(Path(roundedRect: rightLens, cornerRadius: 5), with: .color(outline), lineWidth: 2.2)
-                    var bridge = Path()
-                    bridge.move(to: CGPoint(x: 67, y: 38)); bridge.addLine(to: CGPoint(x: 73, y: 38))
-                    headCtx.stroke(bridge, with: .color(outline), lineWidth: 2.4)
-                    // Lens glint
-                    var glint = Path()
-                    glint.move(to: CGPoint(x: 49, y: 34)); glint.addLine(to: CGPoint(x: 54, y: 44))
-                    glint.move(to: CGPoint(x: 78, y: 34)); glint.addLine(to: CGPoint(x: 83, y: 44))
-                    headCtx.stroke(glint, with: .color(.white.opacity(0.45)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                }
-
-                // Cute orange goose beak (opens wide for HONK when angry!)
-                if angry {
-                    let openBeak = Path(ellipseIn: CGRect(x: 58, y: 49, width: 24, height: 17))
-                    headCtx.fill(openBeak, with: .color(Color(red: 0.78, green: 0.16, blue: 0.18)))
-                    headCtx.stroke(openBeak, with: .color(outline), lineWidth: 2.6)
-                    let upperBeak = Path(roundedRect: CGRect(x: 56, y: 46, width: 28, height: 9), cornerRadius: 4.5)
-                    headCtx.fill(upperBeak, with: .color(orange))
-                    headCtx.stroke(upperBeak, with: .color(outline), lineWidth: 2.4)
+            let scale = min(size.width, size.height) / 676
+            ctx.translateBy(x: size.width / 2, y: size.height / 2)
+            ctx.scaleBy(x: scale, y: scale)
+            ctx.translateBy(x: -320, y: -314)
+            guard Self.ready else {
+                if let fallback = GooseInk.mascot {
+                    ctx.draw(Image(nsImage: fallback), in: rect)
                 } else {
-                    let beak = Path(roundedRect: CGRect(x: 57, y: 50, width: 26, height: 11), cornerRadius: 5.5)
-                    headCtx.fill(beak, with: .color(orange))
-                    headCtx.stroke(beak, with: .color(outline), lineWidth: 2.6)
-                    // Little nostrils
-                    headCtx.fill(Path(ellipseIn: CGRect(x: 65, y: 53.5, width: 2.2, height: 2.2)), with: .color(outline))
-                    headCtx.fill(Path(ellipseIn: CGRect(x: 72.5, y: 53.5, width: 2.2, height: 2.2)), with: .color(outline))
+                    ctx.draw(Text("🪿").font(.system(size: 420)), at: CGPoint(x: 320, y: 320))
                 }
-
-                // 15m+ Combo Equipment: Golden Crown
-                if crown {
-                    var c = Path()
-                    c.move(to: CGPoint(x: 54, y: 20))
-                    c.addLine(to: CGPoint(x: 52, y: 5))
-                    c.addLine(to: CGPoint(x: 63, y: 12))
-                    c.addLine(to: CGPoint(x: 70, y: 3))
-                    c.addLine(to: CGPoint(x: 77, y: 12))
-                    c.addLine(to: CGPoint(x: 88, y: 5))
-                    c.addLine(to: CGPoint(x: 86, y: 20))
-                    c.closeSubpath()
-                    headCtx.fill(c, with: .color(Color(red: 1.0, green: 0.80, blue: 0.18)))
-                    headCtx.stroke(c, with: .color(outline), style: StrokeStyle(lineWidth: 2.2, lineJoin: .round))
-                }
-
-                // Anger sparks when critical/annoyed
-                if angry {
-                    var spark = Path()
-                    spark.move(to: CGPoint(x: 99, y: 14)); spark.addLine(to: CGPoint(x: 108, y: 8))
-                    spark.move(to: CGPoint(x: 105, y: 24)); spark.addLine(to: CGPoint(x: 115, y: 21))
-                    headCtx.stroke(spark, with: .color(Color(red: 1.0, green: 0.28, blue: 0.28)), style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
-                }
+                return
+            }
+            if halo {
+                let glow = Path(ellipseIn: CGRect(x: 0, y: 0, width: 640, height: 640))
+                ctx.fill(glow, with: .radialGradient(
+                    Gradient(colors: [GooseInk.gold.opacity(0.75), .clear]),
+                    center: CGPoint(x: 320, y: 320), startRadius: 100, endRadius: 320))
+                let ring = Path(ellipseIn: CGRect(x: 43, y: 40, width: 554, height: 554))
+                ctx.stroke(ring, with: .color(GooseInk.gold),
+                           style: StrokeStyle(lineWidth: 14, dash: [40, 20], dashPhase: CGFloat(phase * 65)))
+            }
+            ctx.fill(Path(ellipseIn: CGRect(x: 90, y: 595, width: 440, height: 36)), with: .color(.black.opacity(0.22)))
+            ctx.draw(Image(nsImage: Self.layers[0]), in: rect)
+            ctx.translateBy(x: 336, y: 323)
+            ctx.rotate(by: .degrees(tiltDegrees))
+            ctx.translateBy(x: -336, y: -323)
+            ctx.draw(Image(nsImage: Self.layers[1]), in: rect)
+            for (i, center) in [CGPoint(x: 244, y: 179), CGPoint(x: 340, y: 183)].enumerated() {
+                drawEye(&ctx, center: center, left: i == 0)
+            }
+            var bill = rect
+            if angry {
+                // A wider honk, anchored at the bridge of the beak.
+                let factor = 1.21 + 0.09 * sin(phase * 21)
+                bill.origin.y = (1 - factor) * 194
+                bill.size.height *= factor
+            }
+            ctx.draw(Image(nsImage: Self.layers[2]), in: bill)
+            if sunglasses && !sleeping { drawShades(&ctx) }
+            ctx.draw(Image(nsImage: Self.layers[3]), in: rect)
+            if crown { drawCrown(&ctx) }
+            if angry || warning {
+                var marks = Path()
+                marks.move(to: CGPoint(x: 501, y: 74))
+                marks.addLine(to: CGPoint(x: 536, y: 28))
+                marks.move(to: CGPoint(x: 531, y: 112))
+                marks.addLine(to: CGPoint(x: 587, y: 101))
+                ctx.stroke(marks, with: .color(angry ? danger : GooseInk.gold),
+                           style: StrokeStyle(lineWidth: 23, lineCap: .round))
             }
         }
+    }
+
+    private func drawEye(_ ctx: inout GraphicsContext, center: CGPoint, left: Bool) {
+        let x = center.x, y = center.y
+        let stroke = StrokeStyle(lineWidth: 14, lineCap: .round)
+        if sleeping || smiling || blinking {
+            var lid = Path()
+            lid.move(to: CGPoint(x: x - 30, y: y))
+            lid.addQuadCurve(to: CGPoint(x: x + 30, y: y),
+                             control: CGPoint(x: x, y: y + (sleeping ? 34 : smiling ? -44 : 0)))
+            ctx.stroke(lid, with: .color(ink), style: stroke)
+            return
+        }
+        let width: CGFloat = left ? 74 : 90
+        let eye = Path(ellipseIn: CGRect(x: x - width / 2, y: y - 50, width: width, height: 100))
+        ctx.fill(eye, with: .color(.white))
+        ctx.stroke(eye, with: .color(ink), lineWidth: 8)
+        let px = x - (left ? 3 : 7) + 2.7 * pupilOffset.width
+        let py = y + 4 + 3 * pupilOffset.height
+        let radius: CGFloat = left ? 18 : 22
+        let pupil = Path(ellipseIn: CGRect(x: px - radius, y: py - 28, width: radius * 2, height: 56))
+        ctx.fill(pupil, with: .color(angry ? danger : ink))
+        ctx.fill(Path(ellipseIn: CGRect(x: px, y: py - 19, width: 14, height: 14)), with: .color(.white))
+        let sign: CGFloat = left ? 1 : -1
+        let end: CGFloat = angry ? 2 : warning ? -8 : -18
+        var brow = Path()
+        brow.move(to: CGPoint(x: x - sign * width * 0.51, y: y - 38))
+        brow.addQuadCurve(to: CGPoint(x: x + sign * width * 0.38, y: y + end),
+                          control: CGPoint(x: x, y: y - 37))
+        ctx.stroke(brow, with: .color(ink), style: stroke)
+    }
+
+    private func drawShades(_ ctx: inout GraphicsContext) {
+        for rect in [CGRect(x: 193, y: 146, width: 94, height: 83), CGRect(x: 293, y: 146, width: 112, height: 91)] {
+            let lens = Path(roundedRect: rect, cornerRadius: 27)
+            ctx.fill(lens, with: .color(ink.opacity(0.85)))
+            ctx.stroke(lens, with: .color(ink), lineWidth: 11)
+            var glint = Path()
+            glint.move(to: CGPoint(x: rect.minX + 23, y: 190))
+            glint.addLine(to: CGPoint(x: rect.minX + 43, y: 170))
+            glint.move(to: CGPoint(x: rect.minX + 36, y: 203))
+            glint.addLine(to: CGPoint(x: rect.minX + 66, y: 173))
+            ctx.stroke(glint, with: .color(.white.opacity(0.88)), style: StrokeStyle(lineWidth: 8, lineCap: .round))
+        }
+        ctx.fill(Path(roundedRect: CGRect(x: 183, y: 141, width: 239, height: 20), cornerRadius: 6), with: .color(ink))
+    }
+
+    private func drawCrown(_ ctx: inout GraphicsContext) {
+        var crownShape = Path()
+        crownShape.move(to: CGPoint(x: 247, y: 78))
+        for point in [CGPoint(x: 228, y: -4), CGPoint(x: 289, y: 31),
+                      CGPoint(x: 335, y: -12), CGPoint(x: 371, y: 41),
+                      CGPoint(x: 435, y: 13), CGPoint(x: 406, y: 98)] {
+            crownShape.addLine(to: point)
+        }
+        crownShape.closeSubpath()
+        ctx.fill(crownShape, with: .color(GooseInk.gold))
+        ctx.stroke(crownShape, with: .color(ink), style: StrokeStyle(lineWidth: 12, lineJoin: .round))
+        ctx.fill(Path(ellipseIn: CGRect(x: 316, y: 38, width: 27, height: 27)), with: .color(danger))
     }
 }
 

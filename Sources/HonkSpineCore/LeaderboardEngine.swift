@@ -63,27 +63,14 @@ public enum LeaderboardEngine {
     }
 
     public static func dailyReportText(snapshot: GameSnapshot, board: [LeaderboardEntry], date: Date,
-                                       calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
-        let dateStr = String(format: "%04d-%02d-%02d", c.year ?? 2026, c.month ?? 1, c.day ?? 1)
-        let playerRank = board.first(where: \.isPlayer)?.rank ?? board.count
-        let title = rankTitle(for: snapshot.level)
-        let verdict: String
-        if snapshot.critiques == 0 && snapshot.todayXP >= 300 {
-            verdict = "大鹅评语：今天脊柱硬得像钢筋，骨科医生直接失业！"
-        } else if snapshot.perfectParries >= 2 {
-            verdict = "大鹅评语：把护颈小游戏玩成只狼，极限招架大师！"
-        } else if snapshot.critiques >= 5 {
-            verdict = "大鹅评语：今日频繁化身油焖大虾，建议多做两套颈椎操！"
-        } else {
-            verdict = "大鹅评语：稳步进化中，继续保持腰板笔直！"
-        }
+                                       calendar: Calendar = .current, origin: HonkOrigin = .official) -> String {
+        let card = DailyCard(snapshot: snapshot, date: date, calendar: calendar, origin: origin)
+        let rank = board.first(where: \.isPlayer).map { " · 单机第 \($0.rank) / \(board.count) 名" } ?? ""
         return """
-        🦢 HonkSpine 大鹅督察 · 脊柱体检单（\(dateStr)）
-        🏅 段位：Lv.\(snapshot.level)「\(title)」
-        🏆 今日天梯：第 \(playerRank) / \(board.count) 名（今日 +\(snapshot.todayXP) XP · 累计 \(snapshot.totalXP) XP）
-        🔥 最长连击：\(snapshot.longestStreak / 60) 分钟 · ✨ 极限招架：\(snapshot.perfectParries) 次 · ⚠️ 吃暴击：\(snapshot.critiques) 次
-        💬 \(verdict)
+        🦢 大鹅督察 · \(card.dateLabel)「\(card.badge.title)」
+        最长连击 \(card.durationLabel) · \(card.xp) XP\(rank)
+        \(rankTitle(for: snapshot.level)) · 极限招架：\(card.parries) 次 · 挨嘎 \(card.critiques) 次
+        来和我比一局！\n\(card.link)
         """
     }
 }

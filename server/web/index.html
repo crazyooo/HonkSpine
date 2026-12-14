@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fffaf0">
+  <title>__SITE_TITLE__</title>
+  <meta name="description" content="养一只会管你坐姿的桌面大鹅。坐直攒经验，驼背听它嘎，跟朋友比谁先坐直五分钟。免费开源，支持 macOS 和 Windows。手机也能玩反应赛。">
+  <link rel="canonical" href="__PUBLIC_URL__/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="大鹅督察 HonkSpine">
+  <meta property="og:title" content="__SITE_TITLE__">
+  <meta property="og:description" content="工位上来了一只管坐姿的大鹅。先来一局反应赛，看看谁比鹅快！">
+  <meta property="og:url" content="__PUBLIC_URL__/">
+  <meta property="og:image" content="__PUBLIC_URL__/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="大鹅督察吹哨，提醒你挺直腰板">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="__SITE_TITLE__">
+  <meta name="twitter:description" content="你负责坐直，大鹅负责监督。手机上先来一局反应赛！">
+  <meta name="twitter:image" content="__PUBLIC_URL__/social.png">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/headline.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/main.js"></script>
+</head>
+<body id="top">
+  <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="art-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="art-play-icon" viewBox="0 0 24 24"><path d="M6 4.2q0-2 2-.9l13 7.8q1.3.9 0 1.8L8 20.7q-2 1.1-2-.9Z" fill="currentColor"/></symbol>
+    <symbol id="art-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="art-external" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="art-share" viewBox="0 0 24 24"><path d="m3 11 18-8-7 18-3-7-8-3ZM11 14 21 3"/></symbol>
+    <symbol id="art-copy" viewBox="0 0 24 24"><rect x="9" y="8" width="11" height="13" rx="2"/><path d="M15 5V3H4v13h2"/></symbol>
+    <symbol id="art-spark" viewBox="0 0 32 32"><path d="M16 0q1 15 16 16-15 1-16 16Q15 17 0 16 15 15 16 0Z" stroke="none" fill="currentColor"/></symbol>
+    <symbol id="art-close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+    <symbol id="art-win-icon" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1 4l9-1v8H1zm11-1.3L23 1v10H12zM1 13h9v8l-9-1zm11 0h11v10l-11-1.7z"/></symbol>
+    <symbol id="art-apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M16.6.7c0 2.7-1.6 5-4.7 5 0-2.6 2.2-5 4.7-5ZM21.8 17c-.5 1.6-2.7 6.2-5 6.2-1.3 0-2.3-.9-4.3-.9s-3 .9-4.3.9C6 23.2 2.3 17.3 2.3 12c0-3.7 2.8-6.3 5.8-6.3 1.7 0 3 1.1 4.4 1.1 1.3 0 3.3-1.2 5-1.2s3.2.6 4.4 2.1c-4 2.6-3.5 7.4-.1 9.3Z"/></symbol>
+  </svg>
+  <a class="skip" href="#content">跳至正文</a>
+  <header class="topbar wrap">
+    <a class="logo" href="#top" aria-label="HonkSpine 大鹅督察首页"><img src="/favicon.svg" width="47" height="47" alt=""><b>HonkSpine</b><span>大鹅督察</span></a>
+    <nav aria-label="主导航">
+      <a href="#gameplay">怎么玩</a>
+      <a href="#leaderboard">排行榜</a>
+      <a href="#faq" class="wide">常见问题</a>
+      <a class="wide" href="https://github.com/crazyooo/HonkSpine" target="_blank" rel="noopener">GitHub <svg class="icon"><use href="#art-external"/></svg></a>
+      <button class="btn small share-site" data-share-site><svg class="icon"><use href="#art-share"/></svg>分享<span>给朋友</span></button>
+    </nav>
+  </header>
+
+  <main id="content">
+    <section class="hero wrap" aria-labelledby="tagline">
+      <div class="intro">
+        <div class="edition"><i></i>会提醒你坐直的桌面宠物</div>
+        <h1 id="tagline">你一驼背，<br>它就<em>开嘎</em>！</h1>
+        <p>坐直攒经验，驼背就被大鹅逮个正着。<br>叫上工位搭子，比比谁先坐直 5 分钟。</p>
+        <div class="actions">
+          <a class="btn primary" href="__DOWNLOAD_URL__" data-download><svg class="icon"><use href="#art-download"/></svg>免费领养大鹅</a>
+          <a class="btn" href="#play" data-play><svg class="icon"><use href="#art-play-icon"/></svg>试玩反应赛</a>
+        </div>
+        <small class="support"><svg class="icon"><use href="#art-apple"/></svg> macOS <svg class="icon"><use href="#art-win-icon"/></svg> Windows <span></span>画面只在本机处理</small>
+      </div>
+      <div class="stage">
+        <div class="orbit" aria-hidden="true"></div>
+        <svg class="impact" aria-hidden="true" viewBox="0 0 600 550">
+          <path class="shadow" d="M68 480q67-28 235-20 210 1 225 30-17 23-247 19Q84 503 68 480"/>
+          <g fill="#ffb63e" stroke="currentColor" stroke-linejoin="round" stroke-width="4.5">
+            <path d="M473 107q-2 38-37 42 35 4 37 41 7-37 38-41-31-4-38-42Z"/>
+            <path d="M99 321q4 23 24 26-22 4-24 29-4-24-25-29 22-4 25-26Z" fill="#fffaf0"/>
+            <path d="M544 308q4 29 30 32-26 4-30 32-5-28-30-32 25-4 30-32Z"/>
+            <path d="M428 47q3 19 17 21-14 3-17 20-3-17-17-20 14-2 17-21Z" fill="#fffaf0"/>
+          </g>
+          <path d="m484 239 46-20m-39 37 56 1m-59 15 36 17M135 167l-28-27m13 43-43-13m41 34-37 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="7"/>
+          <path d="M86 488q-38-2-33-21 3-12 23-9-13-12 0-22 16-10 33 6 1-26 26-20 17 4 24 39M464 482q9-44 45-28 1-23 23-20 22 6 13 29 41 16-21 30" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" fill="#fffef7"/>
+        </svg>
+        <button type="button" class="mascot" aria-label="戳一下大鹅，听听它想说什么">__GOOSE_ART__</button>
+        <div class="squawk" aria-live="polite"><span>嘎！</span></div>
+        <div class="poke-hint" aria-hidden="true">点我试试<svg viewBox="0 0 76 42"><path d="M68 35Q47 9 13 18m10-14L8 18l19 9"/></svg></div>
+      </div>
+    </section>
+    <div class="ribbon">
+      <div class="wrap">
+        <b>坐直 6 秒 +1 XP</b><svg class="icon"><use href="#art-spark"/></svg>
+        <b>驼背 10 秒预警</b><svg class="icon"><use href="#art-spark"/></svg>
+        <b>挺直 2 秒招架</b><svg class="icon"><use href="#art-spark"/></svg>
+        <b>好友隔空互嘎</b>
+      </div>
+    </div>
+
+    <section id="gameplay" class="section wrap gameplay">
+      <div class="section-head">
+        <div><span class="overline">01 / HOW TO PLAY</span><h2>把坐直，玩成一场比赛。</h2></div>
+        <p>提醒弹窗关掉就忘了。换成一只有脾气的鹅，<br>你还会惦记它什么时候给你戴上皇冠。</p>
+      </div>
+      <div class="guide">
+        <div class="monitor" data-phase="focus" aria-hidden="true">
+          <div class="monitor-title"><span></span><span></span><span></span><b>大鹅值班中</b></div>
+          <div class="monitor-screen">
+            <div class="clock-label">连击时间</div>
+            <strong class="clock">05:00</strong>
+            <div class="loot">解锁墨镜！</div>
+            <img src="/goose.png" width="240" height="240" loading="lazy" alt="">
+            <svg class="sunglasses" viewBox="0 0 640 640">
+              <path d="M188 158q92-18 206 0l8 24-18 1q0 52-46 51t-45-51h-11q0 44-38 44t-45-50l-11-1Z" fill="#142e29"/>
+              <path d="m215 189 17-14m-8 28 30-25m59 10 16-13m-4 30 31-27" stroke="white" stroke-width="7" stroke-linecap="round"/>
+            </svg>
+          </div>
+        </div>
+        <div class="chapters" aria-label="桌面版玩法演示">
+          <button data-phase="focus" aria-pressed="true"><i>01</i><span><strong>坐直，给鹅攒装备。</strong>先用摄像头校准自然坐姿。连击 5 分钟戴墨镜，15 分钟戴皇冠，30 分钟亮光环。</span></button>
+          <button data-phase="warn" aria-pressed="false"><i>02</i><span><strong>驼背了，还有机会。</strong>驼背 10 秒，大鹅开始倒计时。持续到 25 秒就要挨嘎。开会怕吵？可以静音或只留角落提醒。</span></button>
+          <button data-phase="parry" aria-pressed="false"><i>03</i><span><strong>赶在它开口前，坐直！</strong>预警时挺直并保持 2 秒，完成极限招架。累了就让大鹅休战，站起来走走。</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="duel-strip"><div class="wrap">
+      <svg class="icon"><use href="#art-spark"/></svg>
+      <div><h2>手比鹅快吗？</h2><p>见到「坐直！」再点。手机也能玩，不开摄像头。</p></div>
+      <a href="#play" data-play class="btn yellow"><svg class="icon"><use href="#art-play-icon"/></svg>玩一局反应赛</a>
+    </div></section>
+
+    <section id="leaderboard" class="section wrap board">
+      <div class="section-head">
+        <div><span class="overline">02 / LEADERBOARD</span><h2>今天，谁坐得最稳？</h2></div>
+        <p>在桌面版开启联机，就能和朋友一起冲榜。<br>选中「参与全服排行」才会在公开榜显示。</p>
+      </div>
+      <div class="board-nav">
+        <div class="switch" aria-label="榜单周期">
+          <button data-period="today" aria-pressed="true">今日榜</button>
+          <button data-period="week" aria-pressed="false">本周榜</button>
+        </div>
+        <form id="room-form">
+          <label for="room-input" class="sr-only">口令或完整好友房邀请</label>
+          <input id="room-input" maxlength="2048" autocomplete="off" autocapitalize="characters" placeholder="粘贴房码或邀请链接" required>
+          <button type="submit" class="btn small">查看好友房</button>
+        </form>
+      </div>
+      <div id="room-tools" hidden>
+        <b id="room-name"></b>
+        <button id="show-invite" class="btn small primary">邀请朋友</button>
+        <button id="leave-board" class="plain">返回全服</button>
+      </div>
+      <div class="board-body">
+        <div class="board-header"><div id="scope-label">全服公开榜</div><span id="counts"></span></div>
+        <div id="progress" hidden><span></span><progress max="1" value="0"></progress></div>
+        <table>
+          <thead><tr><th>排名</th><th>选手</th><th>当前状态</th><th>最长连击</th><th>极限招架</th><th>经验值</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div id="board-msg" role="status">正在请大鹅核对成绩…</div>
+      </div>
+      <div class="caption"><span id="board-time">每 20 秒刷新</span><button class="plain" id="refresh">立即刷新 ↻</button></div>
+    </section>
+
+    <section id="friends" class="group"><div class="wrap">
+      <div class="sample">
+        <canvas id="sample" width="1080" height="1440" aria-label="示例战报，今日最长连击 15 分 52 秒"></canvas>
+        <span>战报示例</span>
+      </div>
+      <div>
+        <span class="overline">03 / PLAY TOGETHER</span>
+        <h2>喊上你的工位搭子。</h2>
+        <p>在指挥台点「晒战报」，把今天的称号和最长连击发给朋友。想一起玩？开个好友房，把邀请链接扔进群里，看看谁先拿到墨镜。</p>
+        <p>点好友旁边的小喇叭，下次同步时，大鹅就会替你喊一句「快坐直！」</p>
+        <div class="actions">
+          <button class="btn yellow" data-share-site><svg class="icon"><use href="#art-share"/></svg>分享给朋友</button>
+          <a class="btn" data-download href="__DOWNLOAD_URL__">下载桌面版</a>
+        </div>
+        <a class="sticker-link" href="#stickers"><img src="/stickers/what.png" alt="" width="52" height="52" loading="lazy">
+          <img src="/stickers/read.png" alt="" width="52" height="52" loading="lazy">收下 6 张大鹅表情包 ↗</a>
+      </div>
+    </div></section>
+
+    <section id="faq" class="section wrap faq">
+      <div><span class="overline">04 / FAQ</span><h2>先问问鹅。</h2></div>
+      <div>
+        <details><summary>用摄像头，画面会传出去吗？</summary><p>桌面版在本机分析画面，单机就能玩。联机后会向所选服务器发送玩家标识、验证信息、昵称、分数、连击、状态和房间信息。网页反应赛只测按键或触摸速度，不申请摄像头权限。</p></details>
+        <details><summary>拿到好友邀请，怎么加入？</summary><p>在电脑上点开邀请并选择「用桌面版打开」，核对房码和公开范围后再加入。也可以到指挥台的「联机」里粘贴整段邀请。拿到房码的人都能查看房间和参与，请只发给想邀请的人。</p></details>
+        <details><summary>战报里有我的名字或房码吗？</summary><p>战报图片和链接只带日期、今日 XP、最长连击和两项次数。邀请卡会带房码，别把它当公开战报发。网页版反应赛成绩单独分享，不会给桌面版加分。</p></details>
+        <details><summary>多少钱？能在手机上用吗？</summary><p>桌面版免费开源，支持 Apple 芯片的 macOS 14 及以上版本、Windows 10 和 11 的 x64 电脑。手机可以玩反应赛、看排行榜、保存海报和转发邀请。</p></details>
+        <details><summary>我有外接屏，怎么校准？</summary><p>Mac 版选择外接大屏，正对摄像头校准一次，再自然转向主屏校准。Windows 版先采集标准和塌腰坐姿，再添加另一视角。换位置或调整镜头后，重新校准并保存工位。身体不舒服就停下来休息，大鹅只提供游戏提醒。</p></details>
+      </div>
+    </section>
+  </main>
+  <footer><div class="wrap">
+    <a class="logo" href="#top"><img src="/favicon.svg" width="44" height="44" alt=""><b>HonkSpine</b></a>
+    <span>© 2026 <a href="https://crazymaxcode.com" rel="noopener">Crazy Max</a> · MIT</span>
+    <a href="https://github.com/crazyooo/HonkSpine" rel="noopener">GitHub ↗</a>
+    <a href="__DOWNLOAD_URL__" rel="noopener" id="release">所有版本 ↗</a>
+    <a href="#stickers">表情包</a>
+  </div></footer>
+  <noscript><div>启用 JavaScript 即可玩反应赛和查看实时榜单。<a href="__DOWNLOAD_URL__">直接下载桌面版</a></div></noscript>
+
+  <template id="stickers-template">
+    <span class="overline">HONKSPINE · 表情包</span>
+    <h2 id="modal-title">有话让鹅说。</h2>
+    <p>点一张保存，或者长按图片发给朋友。</p>
+    <div class="stickers">__STICKERS__</div>
+    <div class="actions">
+      <a class="btn primary" download href="/HonkSpine-stickers.zip"><svg class="icon"><use href="#art-download"/></svg>打包下载 6 张表情</a>
+      <button type="button" id="copy-stickers" class="btn">复制表情包链接</button>
+    </div>
+    <button type="button" class="plain" id="sticker-play">来试试大鹅反应赛 →</button>
+  </template>
+  <dialog id="modal" aria-labelledby="modal-title">
+    <button type="button" class="close" id="close" aria-label="关闭"><svg class="icon"><use href="#art-close"/></svg></button>
+    <div id="panel"></div>
+  </dialog>
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

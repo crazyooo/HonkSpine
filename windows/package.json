@@ -1,12 +1,13 @@
 {
   "name": "honkspine-windows",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "HonkSpine 大鹅坐姿指挥台",
   "author": "HonkSpine",
   "private": true,
   "main": "src/main/main.js",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test \"test/*.test.mjs\"",
+    "smoke": "node scripts/smoke-test.mjs",
     "start": "electron .",
     "dist:win": "electron-builder --win --x64 --publish never"
   },
@@ -35,6 +36,7 @@
       ]
     },
     "nsis": {
+      "include": "scripts/installer.nsh",
       "artifactName": "HonkSpine-Setup-${version}-${arch}.${ext}"
     },
     "portable": {

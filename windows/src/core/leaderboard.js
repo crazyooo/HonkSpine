@@ -19,16 +19,13 @@ export function localBoard(nickname, xp, at = new Date()) {
     { nickname, score: xp, self: true },
   ].sort((a, b) => b.score - a.score || Number(!!b.self) - Number(!!a.self));
 }
-export function battleReport({ nickname, level, day, rank }) {
+export function battleReport({ title, day, rank, url }) {
+  const best = Math.floor(day.longestStreak);
+  const time = (best >= 60 ? Math.floor(best / 60) + ' 分 ' : '') + (best % 60) + ' 秒';
   return [
-    nickname + ' 的大鹅战报',
-    'Lv.' + level + ' · 今日 ' + day.xp + ' XP · 单机第 ' + rank + ' 名',
-    '最长连击 ' +
-      Math.floor(day.longestStreak) +
-      ' 秒，完美招架 ' +
-      day.perfectParries +
-      ' 次，挨嘎 ' +
-      day.critiques +
-      ' 次。',
+    'HonkSpine · 我今天是「' + (title || '工位小鹅') + '」',
+    '最长连击 ' + time + '，今日 ' + day.xp + ' XP，单机第 ' + rank + ' 名。',
+    '完美招架 ' + day.perfectParries + ' 次，挨嘎 ' + day.critiques + ' 次。你能超过我吗？',
+    ...(url ? [url] : []),
   ].join('\n');
 }

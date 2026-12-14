@@ -19,6 +19,7 @@ public final class GameStatsStore {
         var streakDay: String?
         var lastSeen: Date?
         var lastStretchRewardAt: Date?
+        var activity: RecentActivity?
     }
     private struct PendingDayDelta {
         var xp = 0, critiques = 0, parries = 0, longestStreak = 0
@@ -27,6 +28,7 @@ public final class GameStatsStore {
     private let file: URL
     private let calendar: Calendar
     private var ledger: Ledger
+    private var recent = RecentActivity()
     private var previousDate: Date?, previousState: PostureState?
     private var frozenAt: Date?
     private var dirty = false
@@ -40,6 +42,7 @@ public final class GameStatsStore {
             ledger = try Self.decodeLedger(from: file)
             frozenAt = ledger.lastSeen
         } else { ledger = Ledger() }
+        if let saved = ledger.activity { recent = saved.newDelta() }
     }
 
     private static func decodeLedger(from url: URL) throws -> Ledger {
@@ -72,8 +75,10 @@ public final class GameStatsStore {
     public func record(_ update: PostureUpdate, at date: Date) {
         let elapsed = previousDate.map { date.timeIntervalSince($0) } ?? 0
         if elapsed > 1200 || frozenAt.map({ date.timeIntervalSince($0) > 1200 }) == true {
+            if ledger.streak > 0 { recent.breakStreak(); dirty = true }
             ledger.streak = 0; ledger.dailyStreak = 0
         }
+        if let event = update.event { recent.addEvent(event, at: date) }
         if update.state == .good, previousState == .good, update.event == nil,
            let previousDate, elapsed > 0, elapsed <= 8 {
             accrue(from: previousDate, until: date)
@@ -117,6 +122,7 @@ public final class GameStatsStore {
     }
 
     private func accrue(from start: Date, until end: Date) {
+        recent.addGoodTime(from: start, until: end)
         let seconds = end.timeIntervalSince(start)
         var tick = 6 - ledger.remainder
         while tick <= seconds {
@@ -227,16 +233,38 @@ public final class GameStatsStore {
         dirty = true
     }
 
+    /// Call under withFileLock. A brand-new ledger already holds pending XP in
+    /// its in-memory totals. Only an existing disk copy needs those deltas.
+    private func latestLedger() throws -> Ledger {
+        let exists = FileManager.default.fileExists(atPath: file.path)
+        var disk = exists ? try Self.decodeLedger(from: file) : ledger
+        if dirty {
+            let newer = (ledger.lastSeen ?? .distantPast) >= (disk.lastSeen ?? .distantPast)
+            if exists { mergePendingInto(&disk) }
+            disk.activity = (disk.activity ?? RecentActivity()).adding(recent, useRound: newer)
+        }
+        return disk
+    }
+
+    /// Never clear pending scores until a successful atomic write. A rejected
+    /// purchase or cooldown claim can still have unrelated activity to save.
+    private func finish(_ disk: Ledger, write: Bool) throws {
+        if write { try JSONEncoder().encode(disk).write(to: file, options: .atomic) }
+        ledger = disk
+        recent = disk.activity?.newDelta() ?? RecentActivity()
+        pendingTotalXP = 0
+        pendingDays.removeAll()
+        dirty = false
+    }
+
     /// Atomically checks persisted 30m stretch cooldown and awards bonus XP in one locked transaction.
     @discardableResult
     public func claimStretchReward(_ amount: Int, cooldown: TimeInterval = 1800, at date: Date) throws -> Bool {
         guard amount > 0 else { return false }
         return try withFileLock {
-            var disk = FileManager.default.fileExists(atPath: file.path) ? try Self.decodeLedger(from: file) : ledger
-            if FileManager.default.fileExists(atPath: file.path) && dirty { mergePendingInto(&disk) }
+            var disk = try latestLedger()
             if let last = disk.lastStretchRewardAt, date.timeIntervalSince(last) < cooldown {
-                ledger = disk
-                pendingTotalXP = 0; pendingDays.removeAll(); dirty = false
+                try finish(disk, write: dirty)
                 return false
             }
             let key = day(date)
@@ -251,9 +279,7 @@ public final class GameStatsStore {
             disk.days[key] = rec
             disk.totalXP += amount
             disk.lastStretchRewardAt = date
-            try JSONEncoder().encode(disk).write(to: file, options: .atomic)
-            ledger = disk
-            pendingTotalXP = 0; pendingDays.removeAll(); dirty = false
+            try finish(disk, write: true)
             return true
         }
     }
@@ -263,11 +289,9 @@ public final class GameStatsStore {
     public func spendXP(_ amount: Int, at date: Date) throws -> Bool {
         guard amount > 0 else { return false }
         return try withFileLock {
-            var disk = FileManager.default.fileExists(atPath: file.path) ? try Self.decodeLedger(from: file) : ledger
-            if FileManager.default.fileExists(atPath: file.path) && dirty { mergePendingInto(&disk) }
+            var disk = try latestLedger()
             guard disk.totalXP >= amount else {
-                ledger = disk
-                pendingTotalXP = 0; pendingDays.removeAll(); dirty = false
+                try finish(disk, write: dirty)
                 return false
             }
             let key = day(date)
@@ -284,9 +308,7 @@ public final class GameStatsStore {
             }
             disk.days[key] = rec
             disk.totalXP -= amount
-            try JSONEncoder().encode(disk).write(to: file, options: .atomic)
-            ledger = disk
-            pendingTotalXP = 0; pendingDays.removeAll(); dirty = false
+            try finish(disk, write: true)
             return true
         }
     }
@@ -305,24 +327,52 @@ public final class GameStatsStore {
                             deltaVsYesterdayAtSameTime: yesterday.map { today.xp - cumulativeXP(in: $0, at: date) })
     }
 
+    /// Re-bin local minute deltas for the server's day without changing the
+    /// underlying local ledger, streak, level, or the user's shareable card.
+    public func onlineSnapshot(for scoreDay: ScoreDay) -> GameSnapshot {
+        let local = snapshot(at: scoreDay.date)
+        var xp = 0
+        var cursor = scoreDay.start
+        // A 24-hour period can touch three local dates at a DST transition.
+        while cursor <= scoreDay.date,
+              let interval = calendar.dateInterval(of: .day, for: cursor), interval.end > cursor {
+            if let record = ledger.days[day(cursor)] {
+                let first = minuteOfDay(cursor)
+                var last = interval.end <= scoreDay.date ? 1439 : minuteOfDay(scoreDay.date)
+                // Clock rollback repeats the local hour. Those minutes share
+                // one ledger bucket; include the first pass without counting
+                // it twice or temporarily dropping its XP on the second pass.
+                if let transition = calendar.timeZone.nextDaylightSavingTimeTransition(after: cursor),
+                   transition <= scoreDay.date, transition < interval.end {
+                    last = max(last, minuteOfDay(transition.addingTimeInterval(-1)))
+                }
+                if let byMinute = record.minuteXP {
+                    for (minute, amount) in byMinute where minute >= first && minute <= last {
+                        xp += amount
+                    }
+                } else {
+                    // Legacy ledgers used cumulative ten-minute slots.
+                    let previous = first / 10
+                    xp += record.slots[last / 10] - (previous > 0 ? record.slots[previous - 1] : 0)
+                }
+            }
+            cursor = interval.end
+        }
+        // Only trust historical local-day counters when their entire elapsed
+        // range is inside today's server day. The server retains earlier maxima.
+        let includeLocal = calendar.startOfDay(for: scoreDay.date) >= scoreDay.start
+        let sampled = (ledger.activity?.adding(recent) ?? recent).counts(for: scoreDay)
+        return GameSnapshot(totalXP: local.totalXP, level: local.level, todayXP: max(0, xp),
+                            longestStreak: max(includeLocal ? local.longestStreak : 0, sampled.best),
+                            critiques: max(includeLocal ? local.critiques : 0, sampled.critiques),
+                            perfectParries: max(includeLocal ? local.perfectParries : 0, sampled.parries),
+                            streak: local.streak, deltaVsYesterdayAtSameTime: nil)
+    }
+
     public func save() throws {
         try withFileLock {
-            if FileManager.default.fileExists(atPath: file.path) {
-                if !dirty {
-                    if let disk = try? Self.decodeLedger(from: file) { ledger = disk }
-                    return
-                }
-                var disk = try Self.decodeLedger(from: file)
-                mergePendingInto(&disk)
-                ledger = disk
-            } else if !dirty && ledger.days.isEmpty && ledger.totalXP == 0 {
-                try JSONEncoder().encode(ledger).write(to: file, options: .atomic)
-                return
-            }
-            try JSONEncoder().encode(ledger).write(to: file, options: .atomic)
-            pendingTotalXP = 0
-            pendingDays.removeAll()
-            dirty = false
+            let disk = try latestLedger()
+            try finish(disk, write: dirty || !FileManager.default.fileExists(atPath: file.path))
         }
     }
 }

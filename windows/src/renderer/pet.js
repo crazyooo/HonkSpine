@@ -2,7 +2,18 @@ const api = window.goose;
 const bird = document.querySelector('#goose');
 const bubble = document.querySelector('#bubble');
 const body = document.body;
-let clickTimer, bubbleTimer, smileTimer, ruffleTimer;
+let clickTimer, bubbleTimer, smileTimer, ruffleTimer, badgeTimer;
+async function loadMascot() {
+  const res = await fetch('../../assets/goose.svg');
+  if (!res.ok) throw Error('Mascot asset unavailable');
+  const svg = new DOMParser().parseFromString(await res.text(), 'image/svg+xml').documentElement;
+  if (!svg.querySelector('#pupils')) throw Error('Mascot eyes unavailable');
+  svg.setAttribute('width', 640);
+  svg.setAttribute('height', 640);
+  document.querySelector('#art').replaceChildren(document.importNode(svg, true));
+}
+// The static PNG underneath also works if the local SVG cannot be decoded.
+void loadMascot().catch(() => {});
 let press,
   lastX,
   direction = 0,
@@ -24,10 +35,10 @@ api.cursor(({ cursorX, cursorY, petCenterX, petCenterY }) => {
     dy = cursorY - petCenterY;
   const scale = Math.max(55, Math.hypot(dx, dy));
   bird
-    .querySelector('.pupils')
-    .setAttribute(
+    .querySelector('#pupils')
+    ?.setAttribute(
       'transform',
-      'translate(' + (dx / scale) * 4 + ' ' + (dy / scale) * 4 + ')'
+      'translate(' + (dx / scale) * 14 + ' ' + (dy / scale) * 14 + ')'
     );
 });
 function render(s) {
@@ -44,6 +55,11 @@ function render(s) {
 api.observe(render);
 api.state().then(render);
 api.events((e) => {
+  if (e.type === 'badge') {
+    body.classList.add('celebrating');
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(() => body.classList.remove('celebrating'), 3100);
+  }
   if (e.type === 'poke' || e.type === 'crit' || e.type === 'honk')
     ruffle(e.text || 'HONK!');
   else if (e.text) say(e.text);
