@@ -8,6 +8,7 @@ import uuid
 import tempfile
 import threading
 import unittest
+from html import escape
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
@@ -114,6 +115,9 @@ class HonkServerTests(unittest.TestCase):
         with urlopen(base + "/", timeout=5) as res:
             html = res.read().decode()
             self.assertIn('property="og:image"', html)
+            self.assertIn('property="og:title" content="' + escape(srv.SITE_TITLE) + '"', html)
+            self.assertIn('name="twitter:title" content="' + escape(srv.SITE_TITLE) + '"', html)
+            self.assertIn("no-transform", res.headers["Cache-Control"])
             self.assertIn('id="leaderboard"', html)
             self.assertIn('你一驼背', html)
             self.assertIn("camera=()", res.headers['Permissions-Policy'])

@@ -553,7 +553,9 @@ def make_handler(db: HonkDB):
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "no-store" if page else "public, max-age=300, must-revalidate")
+            # Ask intermediaries to leave the document intact. Injected analytics
+            # would otherwise conflict with the site's same-origin script policy.
+            self.send_header("Cache-Control", "no-store, no-transform" if page else "public, max-age=300, must-revalidate")
             if page:
                 self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
                 self.send_header("Content-Security-Policy",

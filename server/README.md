@@ -64,7 +64,7 @@ goose.example.com {
 
 1. 保留旧程序、配置和整个静态资源版本。在线备份 SQLite 时使用 SQLite Backup API 或 `sqlite3` 的 `.backup`，再用 `PRAGMA quick_check` 验证。只复制主文件可能漏掉 WAL 中的新数据。
 2. 用临时数据库在回环地址试跑新程序，核对首页、`/main.js`、`/social.png`、`/HonkSpine-stickers.zip`、健康检查和排行榜。
-3. 切换程序与静态资源后重启，检查反代后的 HTTPS 地址。v0.4 启动会新增 `score_budget` 表，无需手动清库。
+3. 切换程序与静态资源后重启，检查反代后的 HTTPS 地址。核对旧服务配置里是否还指定了过时的 `HONK_SITE_TITLE`，检查公开的网页标题、`og:title` 和分享图。页面响应要求中间节点保留原文，反向代理和 CDN 不要额外注入统计脚本。v0.4 启动会新增 `score_budget` 表，无需手动清库。
 4. 如遇异常，先恢复旧程序和对应静态资源，继续使用当前数据库并重启。避免用旧备份覆盖上线后的新增记录。
 
 完整流程和测试命令见[发布说明](../docs/releasing.md)。
