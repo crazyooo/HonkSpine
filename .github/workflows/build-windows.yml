@@ -27,11 +27,14 @@ jobs:
         run: |
           docker build -t honkspine-test server
           docker run -d --name honkspine-test -p 127.0.0.1:18787:8787 honkspine-test
-          curl --fail --retry 6 --retry-connrefused http://127.0.0.1:18787/healthz
+          trap 'docker logs honkspine-test; docker stop honkspine-test' EXIT
+          # Docker can accept then reset a connection before Python starts listening.
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 --max-time 4 \
+            --output "$RUNNER_TEMP/health.json" http://127.0.0.1:18787/healthz
+          python3 -c 'import json, sys; assert json.load(open(sys.argv[1])) == {"ok":True,"service":"honkspine-server"}' "$RUNNER_TEMP/health.json"
           curl -fsS http://127.0.0.1:18787/ | grep -F '你一驼背'
           curl -fsS http://127.0.0.1:18787/main.js | grep -F 'startScreen'
           curl -fsS http://127.0.0.1:18787/social.png | cmp - server/web/social.png
-          docker stop honkspine-test
   build:
     runs-on: windows-latest
     timeout-minutes: 20
