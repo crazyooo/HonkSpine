@@ -63,6 +63,10 @@
 
 ## 发给朋友
 
+[![五张工位挑战竖图，点图下载分享包](docs/social/preview.png)](https://github.com/crazyooo/HonkSpine/releases/download/v0.4.0/HonkSpine-MediaKit-v0.4.0.zip)
+
+**[一键下载全部分享素材](https://github.com/crazyooo/HonkSpine/releases/download/v0.4.0/HonkSpine-MediaKit-v0.4.0.zip)** · 5 张竖图、横版封面、挑战海报、15 秒短片、6 张表情和群聊文案。
+
 [<img src="server/web/stickers/stand.png" alt="给我坐直！" width="128">](server/web/stickers/stand.png)
 [<img src="server/web/stickers/what.png" alt="嘎？" width="128">](server/web/stickers/what.png)
 [<img src="server/web/stickers/read.png" alt="已读乱嘎" width="128">](server/web/stickers/read.png)

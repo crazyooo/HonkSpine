@@ -1,0 +1,40 @@
+大鹅督察 HonkSpine  ·  v0.4.0
+
+【发群里，一起玩】
+
+这只鹅会骗你抢跑。只在绿色「坐直！」出现时点一下。
+我来当裁判，谁能三轮都不被它骗？
+https://goose.crazymaxcode.com/#play
+
+【发五张图，按 01 到 05 顺序选】
+
+看到这只鹅，你刚才是不是悄悄坐直了？
+
+我做了只爱管闲事的桌面大鹅。
+你一驼背它就开始倒数，赶紧坐直两秒，还能保住连击。
+坚持五分钟，它就戴上墨镜。想找人一起玩，还能开个好友房，隔空嘎一下。
+
+Mac 和 Windows 都有，免费开源。桌面版在电脑上处理画面。
+最后一张扫码可以试试手速，手机就能玩，不用装东西，也不用开摄像头。
+https://goose.crazymaxcode.com/
+
+【配 15 秒短视频】
+
+给自己做了个坐姿监督员。它只会说一个字，嘎！
+https://goose.crazymaxcode.com/#play
+
+【约同事坐直五分钟】
+
+今天不比加班时长，咱们看看谁能先让大鹅戴上墨镜。
+先领养大鹅，再把我的邀请粘贴进「邀朋友」。
+https://goose.crazymaxcode.com/#download
+
+——
+
+这包素材可以直接发，不含个人战报或房码。邀请朋友时请在桌面版单独建房，邀请只发给想一起玩的人。
+
+试玩  https://goose.crazymaxcode.com/#play
+表情  https://goose.crazymaxcode.com/#stickers
+官网  https://goose.crazymaxcode.com/
+下载  https://github.com/crazyooo/HonkSpine/releases/tag/v0.4.0
+源码  https://github.com/crazyooo/HonkSpine
