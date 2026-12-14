@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise actual mouse, keyboard and touch paths on an isolated local board.
-Install Playwright for Python and Chrome. OpenCV and zxing-cpp (optional) decode PNGs.
+Install Playwright for Python and Chrome. Pass --webkit to run with Playwright WebKit.
+OpenCV and zxing-cpp (optional) decode PNGs.
 """
 import os
 import secrets
@@ -27,8 +28,17 @@ try:
 except ImportError:
     zxingcpp = None
 
-OUT = ROOT / '.build' / 'web-check'
+WEBKIT = '--webkit' in sys.argv
+OUT = ROOT / '.build' / ('webkit-check' if WEBKIT else 'web-check')
 OUT.mkdir(exist_ok=True, parents=True)
+
+
+def preview(subject, filename):
+    # Playwright's WebKit screenshot helper inserts an inline stylesheet,
+    # blocked by the production CSP. Keep that policy and console assertions
+    # intact. On both engines we still download and decode the actual posters.
+    if not WEBKIT:
+        subject.screenshot(path=OUT / filename, animations='disabled')
 
 
 def make_room(db):
@@ -50,7 +60,7 @@ def export_card(page, name, expected):
     expect(btn).to_be_enabled()
     page.wait_for_function('document.querySelector(".card").naturalWidth === 1080')
     page.wait_for_timeout(250)
-    page.locator('#modal').screenshot(path=OUT / (name + '-dialog.png'))
+    preview(page.locator('#modal'), name + '-dialog.png')
     with page.expect_download() as download:
         btn.click()
     path = OUT / (name + '.png')
@@ -89,7 +99,7 @@ def tests(browser, origin, room):
     expect(page.locator('#counts')).to_have_text('1 人 · 1 人在线')
     expect(page.locator('#rows')).to_contain_text('猫 <b> & 🐱')
     assert page.locator('#rows b').count() == 0
-    page.screenshot(path=OUT / 'desktop.png', animations='disabled')
+    preview(page, 'desktop.png')
     page.locator('.mascot').click()
     expect(page.locator('.squawk')).to_contain_text('坐直')
     page.locator('[data-phase="warn"]').click()
@@ -129,6 +139,8 @@ def tests(browser, origin, room):
         page.locator('#game-target[data-step="go"]').wait_for(timeout=4500)
         page.wait_for_timeout(125 + i * 31)
         if i == 1:
+            # Switching from mouse to keyboard must work without clicking again.
+            expect(page.locator('#game-target')).to_be_focused()
             page.keyboard.press('Space')
         else:
             page.locator('#game-target').click()
@@ -152,21 +164,21 @@ def tests(browser, origin, room):
         target.tap()
     expect(mobile.locator('#verdict')).to_contain_text('朋友')
     mobile.wait_for_timeout(350)
-    mobile.screenshot(path=OUT / 'mobile-result.png')
+    preview(mobile, 'mobile-result.png')
     mobile.goto(room_url,wait_until='networkidle')
     mobile.locator('#entry').tap()
     assert mobile.evaluate("window.copied").endswith(room_url)
     mobile.locator('#card-download').tap()
     expect(mobile.locator('#copy-download')).to_contain_text(room)
     mobile.locator('#close').tap()
-    mobile.screenshot(path=OUT / 'phone.png',animations='disabled')
+    preview(mobile, 'phone.png')
     mobile.evaluate("""Object.defineProperty(navigator,'clipboard',{value:undefined})""")
     mobile.locator('[data-share-site]').first.tap()
     export_card(mobile,'play',origin+'/#play')
     mobile.locator('#card-download').tap()
     expect(mobile.locator('.stickers a')).to_have_count(6)
     mobile.wait_for_function("Array.from(document.querySelectorAll('.stickers img')).every(i=>i.naturalWidth===512)")
-    mobile.locator('#modal').screenshot(path=OUT/'stickers.png')
+    preview(mobile.locator('#modal'), 'stickers.png')
     with mobile.expect_download() as sticker:
         mobile.locator('.stickers a').first.tap()
     assert sticker.value.suggested_filename=='HonkSpine-stand.png'
@@ -195,7 +207,7 @@ if __name__=='__main__':
     threading.Thread(target=server.serve_forever,daemon=True).start()
     try:
         with sync_playwright() as pw:
-            b=pw.chromium.launch(headless=True,channel='chrome')
+            b=pw.webkit.launch(headless=True) if WEBKIT else pw.chromium.launch(headless=True,channel='chrome')
             try:
                 tests(b,'http://127.0.0.1:'+str(server.server_port),room_code)
             finally:

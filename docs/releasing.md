@@ -17,13 +17,14 @@ python3 scripts/verify-version.py v0.4.0
 python3 -m unittest -v server/test_server.py
 node --test server/web.test.mjs
 python3 scripts/verify-web.py
+python3 scripts/verify-web.py --webkit
 (cd windows && npm ci && npm test && node scripts/prepare-assets.mjs && npm run smoke)
 ./scripts/verify-macos-share.sh
 ./scripts/build-app.sh --output dist/v0.4.0
 codesign --verify --strict dist/v0.4.0/HonkSpine.app
 ```
 
-- 网页检查使用 Python Playwright 和 Chrome，安装 `opencv-python-headless` 与 `zxing-cpp` 可回扫二维码。用桌面键鼠和手机触摸跑完整局、分数应战、邀请、复制失败、保存和下载。验证没有第三方资源请求。
+- 网页检查使用 Python Playwright 和 Chrome，另用 `python3 -m playwright install webkit` 准备 WebKit。安装 `opencv-python-headless` 与 `zxing-cpp` 可回扫二维码。用桌面键鼠交替和手机触摸跑完整局、分数应战、邀请、复制失败、保存和下载。验证没有第三方资源请求。
 - Mac 检查需要 Swift 6、Python 3 和 Node.js 22。脚本使用临时数据和回环服务器，检查战报、邀请、旧版身份绑定、两地日期和 Windows 客户端跨端入房。无需打开真实摄像头。
 - 在干净 Mac 上用 `ditto -c -k --sequesterRsrc --keepParent` 压缩正式应用，解压后核对架构、版本、资源及严格验签。未公证时在下载入口明确提示。
 - 推送主分支后，GitHub Actions 会运行 Linux 服务、Docker 和 Windows 打包验证。Windows 需实际启动打包目录、静默安装后的应用和便携版，并核对安装版协议注册。只上传候选包到构建产物，避免 Windows 抢先发布导致官网暂时没有 Mac 下载。

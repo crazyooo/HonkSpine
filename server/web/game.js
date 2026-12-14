@@ -68,8 +68,12 @@ export function playRoundSet(panel, signal, onFinish) {
     e.preventDefault();
     if (!e.repeat) hit();
   }, {signal});
-  // Screen-reader activation without a pointer.
-  target.addEventListener('click', e => { if (e.detail === 0) hit(); }, {signal});
+  target.addEventListener('click', e => {
+    // A WebKit mouse click moves focus back to the dialog. Keep Space and
+    // Enter working on the next round, without counting a pointer twice.
+    target.focus({preventScroll:true});
+    if (e.detail === 0) hit(); // Screen-reader activation without a pointer.
+  }, {signal});
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && ['wait','go'].includes(step)) {
       cancel();
