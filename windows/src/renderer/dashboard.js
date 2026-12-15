@@ -456,13 +456,12 @@ function render(s) {
       s.sceneNames.find((x) => x.id === s.draftId)?.name ||
       (s.sceneNames.length === 0 ? '我的工位' : '');
   }
-  for (const id of ['sound', 'startup'])
+  for (const id of ['sound', 'startup', 'vividReminders'])
     $(id).checked = s.settings[id];
   $('full').setAttribute('aria-pressed', String(!s.settings.corner));
   $('corner').setAttribute('aria-pressed', String(s.settings.corner));
-  $('reminderHelp').textContent = s.settings.corner
-    ? '在屏幕角落提醒，不打断打字。坐直 2 秒自动收起。'
-    : '所有屏幕一起提醒，坐直 2 秒自动收起。按 Esc 可跳过。';
+  $('reminderHelp').textContent = (s.settings.corner ? '在屏幕角落提醒，不打断打字。' : '所有屏幕同步，Esc 跳过。')
+    + (s.settings.vividReminders ? '坐直变绿，稳住 2 秒收起。' : '坐直 2 秒自动收起。');
   $('preview').disabled = !!s.reminder;
   if (boardIdentity() !== boardKey) void refreshBoard();
 }
@@ -479,7 +478,7 @@ $('scenes').onchange = async () => {
   $('scenes').value = state.draftId || '';
 };
 $('discardScene').onclick = () => invoke('discardScene');
-for (const id of ['sound', 'startup'])
+for (const id of ['sound', 'startup', 'vividReminders'])
   $(id).onchange = () => invoke(id, $(id).checked);
 $('corner').onclick = () => invoke('corner', true);
 $('full').onclick = () => invoke('corner', false);

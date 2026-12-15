@@ -175,6 +175,7 @@ function snapshot(at = new Date()) {
     visible: ui.dashboard?.isVisible() ?? true,
     streak: Math.floor(stats.streak),
     recovery: machine.recovery,
+    holdingUpright: machine.goodSince != null,
     reminder: reminders.current,
     metrics,
     caption,
@@ -516,6 +517,7 @@ async function action(sender, name, value) {
       await shell.openPath(voices.directory);
       break;
     case 'corner':
+    case 'vividReminders':
     case 'sound':
     case 'startup':
       settings[name] = value === true;
@@ -595,6 +597,7 @@ async function start() {
     pauseUntil: 0,
     sound: true,
     corner: false,
+    vividReminders: true,
     startup: false,
     nickname: '工位小鹅',
     online: false,

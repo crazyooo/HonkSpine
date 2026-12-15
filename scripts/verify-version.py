@@ -28,4 +28,11 @@ if len(sys.argv) > 1:
     versions["release"] = sys.argv[1].removeprefix("v")
 if not re.fullmatch(r"\d+\.\d+\.\d+", version) or len(set(versions.values())) != 1:
     sys.exit(f"Version mismatch: {versions}")
-print(f"HonkSpine v{version} · macOS, Windows and download links agree")
+tag = f"v{version}"
+for path in ("README.md", f"docs/{tag}.md"):
+    doc = read(path)
+    for filename in (f"HonkSpine-{tag}-macOS-arm64.zip", f"HonkSpine-Setup-{version}-x64.exe",
+                     f"HonkSpine-Portable-{version}-x64.exe", f"HonkSpine-MediaKit-{tag}.zip", "SHA256SUMS.txt"):
+        if f"https://github.com/crazyooo/HonkSpine/releases/download/{tag}/{filename}" not in doc:
+            sys.exit(f"Missing current download in {path}: {filename}")
+print(f"HonkSpine v{version} · macOS, Windows, release notes and download links agree")

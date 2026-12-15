@@ -13,9 +13,30 @@ struct HonkSpineCoreTests {
     @Test func testActionableRemindersKeepTheSavedMode() {
         let reasons: [CritiqueReason] = [.slouch, .tilt, .forward, .unevenShoulders, .hunchedNeck]
         #expect(Set(reasons.map { $0.guidance.title }).count == 5)
+        #expect(Set(reasons.map { $0.strongCue }).count == 5)
+        #expect(reasons.allSatisfy { $0.strongCue.count <= 5 })
         #expect(reasons.allSatisfy { $0.guidance.title.count <= 6 && $0.guidance.detail.count <= 18 })
         #expect(AlertIntensity(rawValue: "fullscreen")?.label == "全屏提醒")
         #expect(AlertIntensity(rawValue: "corner")?.label == "角落提醒")
+    }
+
+    @Test func testFirstUprightFrameSignalsRecoveryWithoutCompletingEarly() {
+        var machine = PostureStateMachine()
+        func step(_ t: Double, _ roll: Double) -> PostureUpdate {
+            machine.step(at: t, metrics: frame(roll: roll), baseline: baseline, idleSeconds: 0)
+        }
+        _ = step(0, 20)
+        #expect(step(25, 20).event == .critique(.tilt))
+        #expect(!machine.isRecovering)
+        #expect(step(26, 0).state == .critical)
+        #expect(machine.isRecovering && machine.recoveryProgress == 0)
+        #expect(step(27, 20).event == nil)
+        #expect(!machine.isRecovering && machine.recoveryProgress == 0)
+        _ = step(28, 0)
+        #expect(step(29.99, 0).state == .critical)
+        #expect(machine.isRecovering && machine.recoveryProgress < 1)
+        #expect(step(30, 0).event == .recovered)
+        #expect(!machine.isRecovering)
     }
 
     @Test func testMedianAndSingleFrameCalibration() {

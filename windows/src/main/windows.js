@@ -114,7 +114,7 @@ export function closeAlerts() {
     if (!win.isDestroyed()) win.close();
   }
 }
-export function showAlerts(corner, onAnyClosed, preview = false) {
+export function showAlerts(corner, onAnyClosed, preview = false, onPreviewReady) {
   closeAlerts();
   const round = (alertRound = {});
   const active = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -149,8 +149,9 @@ export function showAlerts(corner, onAnyClosed, preview = false) {
       onAnyClosed?.();
     });
     win.once('ready-to-show', () => {
-      if (!smoke && !corner && display.id === active.id && round === alertRound && !win.isDestroyed())
-        win.focus();
+      if (round !== alertRound || win.isDestroyed()) return;
+      if (preview) onPreviewReady?.();
+      if (!smoke && !corner && display.id === active.id) win.focus();
     });
   }
 }

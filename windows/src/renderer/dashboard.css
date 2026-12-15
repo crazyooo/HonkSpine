@@ -200,6 +200,38 @@ article, dialog {
 #cameraEmpty.failedCamera { padding-bottom: 55px; }
 #preview { display: inline-flex; align-items: center; min-height: 28px; }
 #preview svg { margin-right: 3px; }
+.vividChoice {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+#vividReminders {
+  appearance: none;
+  background: #73867e;
+  border-radius: 12px;
+  width: 34px;
+  height: 20px;
+  padding: 3px;
+  cursor: pointer;
+}
+#vividReminders::before {
+  content: "";
+  display: block;
+  background: white;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+#vividReminders:checked { background: var(--green); }
+#vividReminders:checked::before { transform: translateX(14px); }
+@media (forced-colors: active) {
+  #vividReminders { appearance: auto; width: 18px; }
+  #vividReminders::before { display: none; }
+}
 .modes { gap: 10px; }
 .modes button { padding: 10px; }
 .modes [aria-pressed="true"] { background: var(--ink); color: var(--paper); }

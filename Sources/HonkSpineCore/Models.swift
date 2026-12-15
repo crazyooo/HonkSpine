@@ -152,6 +152,16 @@ public enum CritiqueReason: String {
     case hunchedNeck = "缩脖驼背"
     case unevenShoulders = "高低肩歪坐"
 
+    public var strongCue: String {
+        switch self {
+        case .slouch: return "坐直啦！"
+        case .forward: return "收下巴！"
+        case .tilt: return "头摆正！"
+        case .hunchedNeck: return "放松肩膀！"
+        case .unevenShoulders: return "两肩放平！"
+        }
+    }
+
     public var guidance: (title: String, detail: String) {
         switch self {
         case .slouch: return ("轻轻坐直", "腰背慢慢挺起，肩膀放松。")

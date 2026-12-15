@@ -159,6 +159,22 @@ struct VerifyMacShare {
         try seed.save()
         let model = AppCoordinator(defaults: prefs, dataRoot: root)
         precondition(!model.cameraRunning && model.closed && !model.lobby.enabled)
+        precondition(model.vividReminders && model.alertIntensity == .fullscreen)
+        precondition(!ReminderFeedback.preview(elapsed: 4.49).holding)
+        precondition(ReminderFeedback.preview(elapsed: 4.5) == ReminderFeedback(holding: true, seconds: 0))
+        precondition(ReminderFeedback.preview(elapsed: 5.5).seconds == 1)
+        precondition(ReminderFeedback.preview(elapsed: 6.5).complete)
+        precondition(ReminderLayout(screen: CGSize(width: 2560, height: 1440), vivid: true).width == 1280)
+        precondition(ReminderLayout(screen: CGSize(width: 2560, height: 1440), vivid: false).width == 570)
+        model.vividReminders = false
+        model.alertIntensity = .corner
+        let restored = AppCoordinator(defaults: prefs, dataRoot: root)
+        precondition(!restored.vividReminders && restored.alertIntensity == .corner)
+        restored.simulate()
+        try await capture(CritiqueToastView(model: restored), name: "quiet-corner")
+        restored.dismissToast()
+        model.vividReminders = true
+        model.alertIntensity = .fullscreen
         for step in 1...3 {
             model.onboardingStep = step
             try await capture(MenuBarPopoverView(model: model).frame(width: 960, height: 704), name: "setup-\(step)")
@@ -174,7 +190,7 @@ struct VerifyMacShare {
         let beforeXP = model.snapshot?.totalXP
         let beforeSound = model.audioPolicy
         model.simulate()
-        let began = model.previewStarted
+        guard let began = model.previewStarted else { fatalError("Missing reminder preview") }
         model.simulate()
         model.bribeGoose()
         model.correct()
@@ -185,8 +201,12 @@ struct VerifyMacShare {
         precondition(!model.cameraRunning && model.closed && !model.lobby.enabled && model.page == .settings)
         try await capture(FullScreenCritiqueView(model: model).frame(width: 920, height: 600), name: "preview")
         try await capture(CritiqueToastView(model: model), name: "corner-preview")
-        model.dismissToast()
+        // Let this one run to the end, then verify the real auto-close timer.
+        try await Task.sleep(for: .seconds(max(0, 5.1 - Date().timeIntervalSince(began))))
+        try await capture(FullScreenCritiqueView(model: model).frame(width: 920, height: 600), name: "holding")
+        try await Task.sleep(for: .seconds(max(0, 7.7 - Date().timeIntervalSince(began))))
         precondition(!model.simulated && !model.reminderVisible)
+        precondition(model.closed && !model.cameraRunning && model.snapshot?.totalXP == beforeXP)
         print("✓ preview isolation · no camera, sound, calibration, XP or truce")
         model.audioPolicy = .muted
         model.simulate()
@@ -212,6 +232,14 @@ struct VerifyMacShare {
         model.bribeGoose()
         model.showCrit(.unevenShoulders, demo: false)
         precondition(!model.confirmingBreak)
+        for (w, h) in [(610, 490), (1512, 982), (2560, 1440)] {
+            try await capture(FullScreenCritiqueView(model: model).frame(width: CGFloat(w), height: CGFloat(h)),
+                              name: "reminder-\(w)")
+        }
+        try await capture(CritiqueToastView(model: model), name: "corner-long")
+        model.vividReminders = false
+        try await capture(FullScreenCritiqueView(model: model).frame(width: 920, height: 600), name: "quiet-full")
+        model.vividReminders = true
         model.bribeGoose()
         model.bribeGoose()
         model.bribeGoose()

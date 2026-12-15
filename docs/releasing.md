@@ -11,24 +11,29 @@
 ## v0.5 的指挥台和提醒
 
 - 指挥台始终保留摄像头状态。右侧用「今日」「工位」「排行」「设置」分开日常操作、校准、比赛和偏好。新用户不开摄像头也能预览，旧用户沿用之前的设置。校准草稿点保存才替换工位。提醒里的「重新校准」只打开工位页，避免用刚判为偏离的画面覆盖基准。
-- 预览只在一个屏幕上显示，7.5 秒内自动收起。预览不能启动摄像头、播放提示音、扣分或休战，真实提醒优先。正式全屏提醒覆盖所有屏幕，角落卡片不抢输入焦点。跳过和 30 分钟休战免费。5 分钟选项须二次确认，保留两端既有差异，Mac 暂停监测，Windows 只暂停弹窗。
+- 预览只在一个屏幕上显示，显示后 7.5 秒自动收起。Windows 从窗口就绪时开始演示，加载超时单独处理。预览不能启动摄像头、播放提示音、扣分或休战，真实提醒优先。正式全屏提醒覆盖所有屏幕，角落卡片不抢输入焦点。跳过和 30 分钟休战免费。5 分钟选项须二次确认，保留两端既有差异，Mac 暂停监测，Windows 只暂停弹窗。
 - Windows 的打开和关闭命令表达明确意图，休眠时点关闭依然是关闭。工位、扣费和舒展奖励在副本完成写盘后才替换内存数据，换账本时清空按小时缓存。测试包括写盘失败后同一小时重试和继续得分。
 - `/#preview`、`/#preview=full` 和 `/#preview=corner` 分别演示指挥台与两种提醒。复制链接只携带模式。官网用独立演示账户渲染的 `console.png`，屏幕为 960 × 704。使用 `scripts/verify-macos-share.sh` 生成 `.build/ui-dashboard.png` 后核对并更新官网和文档。用 `HONKSPINE_SMOKE_SCREENSHOTS=1 npm run smoke` 获取 Windows 对应画面。宣传动图录制网页的两次模拟恢复，避免录入个人桌面或真实房码。
+
+### v0.5.1 的醒目模式
+
+- 两端都把「醒目模式」与全屏或角落的选择分开保存。没有设置时默认开启，关闭后使用原黄卡。提醒时间、检测阈值、声音和积分规则保持原样。全屏按每块屏幕的宽高计算卡片大小，角落仍使用原来的小窗口。只有大鹅出场时短暂弹起一次，系统开启减少动态效果时跳过这个动作。
+- 检测到第一帧回正时，计时仍为零，但已经可以切换文字、表情和颜色。中断时立即恢复动作提示。真实提醒的进度来自识别结果，预览使用独立时钟，模拟保持的时间为第 4.5 至 6.5 秒。发布验证覆盖两种显示位置、原黄卡、五种动作、两秒保持、中断、退出预览和扣分确认。官网仅演示醒目样式。
 
 ## 发布前检查
 
 先核对 Mac 包版本、Windows 包和锁文件版本、网页下载版本及发布文档。使用干净检出，避免混入缓存资源、测试截图、私有配置、玩家数据或本地模型。
 
 ```sh
-python3 scripts/verify-version.py v0.5.0
+python3 scripts/verify-version.py v0.5.1
 python3 -m unittest -v server/test_server.py
 node --test server/web.test.mjs
 python3 scripts/verify-web.py
 python3 scripts/verify-web.py --webkit
 (cd windows && npm ci && npm test && node scripts/prepare-assets.mjs && npm run smoke)
 ./scripts/verify-macos-share.sh
-./scripts/build-app.sh --output dist/v0.5.0
-codesign --verify --strict dist/v0.5.0/HonkSpine.app
+./scripts/build-app.sh --output dist/v0.5.1
+codesign --verify --strict dist/v0.5.1/HonkSpine.app
 ```
 
 - 网页检查使用 Python Playwright 和 Chrome，另用 `python3 -m playwright install webkit` 准备 WebKit。安装 `opencv-python-headless` 与 `zxing-cpp` 可回扫二维码。用桌面键鼠交替和手机触摸跑完整局、分数应战、邀请、复制失败、保存和下载。检查 10 档宽度和预览中途切换、关闭、进入下载。验证没有第三方资源请求。

@@ -14,22 +14,27 @@ export class ReminderSession {
     this.close();
     const session = { corner, reason, preview };
     this.current = session;
+    const finish = () => {
+      if (this.current !== session) return;
+      this.close();
+      this.changed();
+    };
     try {
-      this.ui.showAlerts(corner, () => {
-        if (this.current !== session) return;
-        this.close();
+      // A hung window must not lock out previews. Once painted, the visible
+      // demo gets its own full 7.5 seconds, regardless of cold-start time.
+      if (preview) this.timer = this.clock.setTimeout(() => {
+        if (!session.previewReady) finish();
+      }, 7500);
+      this.ui.showAlerts(corner, finish, preview, () => {
+        if (!preview || this.current !== session || session.previewReady) return;
+        session.previewReady = true;
+        this.clock.clearTimeout(this.timer);
+        this.timer = this.clock.setTimeout(finish, 7500);
         this.changed();
-      }, preview);
+      });
     } catch (error) {
       this.close();
       throw error;
-    }
-    if (preview) {
-      this.timer = this.clock.setTimeout(() => {
-        if (this.current !== session) return;
-        this.close();
-        this.changed();
-      }, 7500);
     }
     return true;
   }

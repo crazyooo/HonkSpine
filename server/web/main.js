@@ -11,7 +11,7 @@ const panel = $('#panel');
 const notice = $('#notice');
 const release = $('#release').href;
 const isOfficial = release === 'https://github.com/crazyooo/HonkSpine/releases/latest';
-const version = '0.5.0';
+const version = '0.5.1';
 const isMobile = matchMedia('(pointer:coarse)').matches && !/Windows/.test(navigator.userAgent);
 let surface, noticeTimer, pendingInvite;
 
@@ -100,14 +100,14 @@ function desktopPreview(initial) {
         <button data-demo="corner">角落提醒</button>
       </div>
       <div class="demo-screen">
-        <a href="/console.png" target="_blank" rel="noopener" aria-label="打开指挥台原图">
-          <img src="/console.png" alt="指挥台示例。左侧开启摄像头和校准工位，右侧查看今日连击、选择提醒方式、开始颈椎操。">
+        <a href="/console.png?v=${version}" target="_blank" rel="noopener" aria-label="打开指挥台原图">
+          <img src="/console.png?v=${version}" alt="指挥台示例。左侧开启摄像头和校准工位，右侧查看今日连击、开关醒目模式、选择提醒方式和开始颈椎操。">
         </a>
         <div class="demo-shade" hidden>
           <div class="demo-alert">
             <div>
-              <img src="/goose.png" alt="">
-              <div><b>大鹅提醒</b><strong>下巴往回收</strong><span>让头回到肩膀上方，眼睛平视。</span></div>
+              <i class="demo-goose" aria-hidden="true"><img src="/goose.png" alt=""></i>
+              <div><b>大鹅暴击</b><strong>坐直啦！</strong><span>腰背慢慢挺起，肩膀放松。</span></div>
             </div>
             <label for="demo-meter">坐直保持 2 秒，自动解除</label>
             <progress id="demo-meter" value="0" max="2"></progress>
@@ -123,6 +123,30 @@ function desktopPreview(initial) {
     </div>`, true);
   const frame = $('.demo-screen'), shade = $('.demo-shade');
   const meter = $('#demo-meter'), recover = $('#demo-recover'), hint = $('#demo-hint');
+  // Reuse the site's own illustration without duplicating any interactive IDs.
+  const goose = $('#pupils')?.ownerSVGElement.cloneNode(true);
+  if (goose) {
+    $('#pupils', goose).removeAttribute('transform');
+    for (const part of goose.querySelectorAll('[id]')) {
+      part.setAttribute('class', 'demo-' + part.id);
+      part.removeAttribute('id');
+    }
+    goose.removeAttribute('id');
+    const smile = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    smile.setAttribute('class', 'demo-smile');
+    smile.setAttribute('d', 'M214 190 Q244 144 268 190 M306 194 Q340 142 376 194');
+    smile.setAttribute('fill', 'none');
+    smile.setAttribute('stroke-width', '14');
+    goose.appendChild(smile);
+    $('.demo-goose').replaceChildren(goose);
+  }
+  function setHolding(holding) {
+    shade.classList.toggle('holding', holding);
+    $('.demo-alert b').textContent = holding ? '姿势到位' : '大鹅暴击';
+    $('.demo-alert strong').textContent = holding ? '保持住！' : '坐直啦！';
+    $('.demo-alert span').textContent = holding ? '肩膀放松，保持自然呼吸。' : '腰背慢慢挺起，肩膀放松。';
+    $('.demo-alert label').textContent = holding ? '很好，保持现在的姿势' : '坐直保持 2 秒，自动解除';
+  }
   const tabs = all('[data-demo]');
   let mode, animation;
   function show(name) {
@@ -131,13 +155,14 @@ function desktopPreview(initial) {
     frame.dataset.mode = name;
     for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.demo === name));
     meter.value = 0;
+    setHolding(false);
     recover.textContent = '模拟坐直 2 秒';
     recover.removeAttribute('aria-disabled');
     shade.hidden = name === 'desk';
     $('a', frame).inert = name !== 'desk';
     hint.textContent = {
       desk:'点图片看大图。切到「全屏提醒」或「角落提醒」试一试。网页演示不用摄像头。',
-      full:'所有屏幕一起提醒。桌面版坐直 2 秒自动收起，也能按 Esc 跳过。这里仅模拟，不开摄像头。',
+      full:'醒目模式会在所有屏幕亮起红边。坐直变绿，稳住 2 秒收起。这里仅模拟，不开摄像头。',
       corner:'小卡片留在角落，打字不会被打断。点「模拟坐直」试一试，不用开摄像头。'
     }[name];
   }
@@ -148,7 +173,8 @@ function desktopPreview(initial) {
   recover.onclick = () => {
     if (recover.hasAttribute('aria-disabled')) return;
     recover.setAttribute('aria-disabled', 'true');
-    recover.textContent = '很好，保持一下…';
+    setHolding(true);
+    recover.textContent = '正在模拟坐直…';
     const start = performance.now();
     const tick = now => {
       if (signal.aborted) return;

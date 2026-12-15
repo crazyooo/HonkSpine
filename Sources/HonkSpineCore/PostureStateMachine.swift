@@ -10,6 +10,8 @@ public struct PostureStateMachine {
     public private(set) var warningCountdown: Double?
     /// Progress (0.0 -> 1.0) of holding upright posture for 2s to recover/clear alert.
     public private(set) var recoveryProgress: Double = 0
+    /// The first good sample starts the hold at 0 s. Give feedback immediately.
+    public var isRecovering: Bool { straightSince != nil }
 
     public init() {}
     public mutating func reset() { self = Self() }

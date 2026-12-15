@@ -49,10 +49,15 @@ async function checkMascot() {
 }
 
 async function checkPreview() {
-  for (let i = 0; i < 100 && document.body.hidden; i++)
+  let s;
+  for (let i = 0; i < 100; i++) {
+    s = await window.goose.state();
+    if (!document.body.hidden && s.reminder?.previewReady) break;
     await new Promise((resolve) => setTimeout(resolve, 30));
-  const s = await window.goose.state();
-  if (document.body.hidden || !s.reminder?.preview || !document.getElementById('actions').hidden ||
+  }
+  if (document.body.hidden || !s.reminder?.preview || !s.reminder.previewReady || !document.getElementById('actions').hidden ||
+      document.body.classList.contains('vivid') !== s.settings.vividReminders ||
+      document.querySelector('h1').textContent !== (s.settings.vividReminders ? '坐直啦！' : '轻轻坐直') ||
       document.querySelector('main').getBoundingClientRect().bottom > window.innerHeight)
     throw Error('Preview missing, showing real actions, or clipped');
   for (const action of ['truce', 'bribe', 'calibrate'])
@@ -62,21 +67,36 @@ async function checkPreview() {
     throw Error('Preview triggered a real action');
 }
 
+async function checkCompletedPreview() {
+  const charge = document.getElementById('charge');
+  for (let i = 0; i < 150 && charge.value < 2; i++)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  if (charge.value !== 2 || document.getElementById('cue').textContent !== '稳住了！' ||
+      !document.querySelector('#mascot #smile')?.getClientRects().length)
+    throw Error('Preview closed before the full two-second hold or smile');
+}
+
 async function checkReminder() {
   for (let i = 0; i < 100 && document.body.hidden; i++)
     await new Promise((resolve) => setTimeout(resolve, 30));
   const state = await window.goose.state();
   const byId = (id) => document.getElementById(id);
   const pending = !!state.reminder?.confirming;
-  for (let i = 0; i < 100 && byId('bribe').hidden === pending; i++)
+  const active = state.settings.vividReminders && (state.holdingUpright || state.recovery > 0);
+  for (let i = 0; i < 100 && (!byId('smile') || byId('bribe').hidden === pending ||
+       document.body.classList.contains('holding') !== active || byId('charge').value !== state.recovery); i++)
     await new Promise((resolve) => setTimeout(resolve, 20));
   await document.fonts.ready;
   if (document.body.hidden || !state.reminder || state.reminder.preview ||
       byId('actions').hidden || byId('bribe').hidden === pending ||
       byId('request').disabled !== (state.balance < 10) ||
-      byId('charge').value !== 1.2 || !byId('cue').innerText)
+      document.body.classList.contains('holding') !== active ||
+      byId('charge').value !== state.recovery || !byId('cue').innerText)
     throw Error('Reminder balance, controls or progress incorrect');
-  for (const el of document.querySelectorAll('main, button, #charge, #notice, #message')) {
+  if (!byId('smile') || !byId('eyes') || !!byId('smile').getClientRects().length !== active ||
+      !!byId('eyes').getClientRects().length === active)
+    throw Error('Expected the local goose to change expression with posture');
+  for (const el of document.querySelectorAll('main, button, #charge, #notice, #message, #cue, #caption')) {
     if (!el.getClientRects().length) continue;
     const box = el.getBoundingClientRect();
     if (box.left < 0 || box.right > window.innerWidth || box.top < 0 || box.bottom > window.innerHeight)
@@ -126,14 +146,20 @@ export async function runSmoke(directory, dashboard, pet, isolated) {
       if (!valid) throw Error('Invalid navigation or horizontal overflow: ' + page);
       await snap(dashboard, page);
     }
-    for (const mode of ['corner', 'full']) {
+    for (const [mode, vivid] of [['corner', false], ['full', false], ['corner', true], ['full', true]]) {
+      const chosen = await dashboard.webContents.executeJavaScript("document.getElementById('vividReminders').checked");
+      if (chosen !== vivid) await dashboard.webContents.executeJavaScript("document.getElementById('vividReminders').click()");
       await dashboard.webContents.executeJavaScript(`window.goose.action('corner', ${mode === 'corner'})`);
+      if (JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8')).vividReminders !== vivid)
+        throw Error('Visual mode did not persist independently of alert location');
       await dashboard.webContents.executeJavaScript("window.goose.action('preview')");
       const alert = BrowserWindow.getAllWindows().find((w) => w !== dashboard && w !== pet && !w.isDestroyed());
       if (!alert) throw Error('Preview did not open');
       await run(alert, checkPreview);
-      await snap(alert, mode);
-      if (mode === 'corner') {
+      await snap(alert, (vivid ? '' : 'gentle-') + mode);
+      if (mode === 'corner' && vivid) {
+        await run(alert, checkCompletedPreview);
+      } else if (mode === 'corner') {
         await alert.webContents.executeJavaScript("document.querySelector('.close').click()");
       } else {
         await alert.webContents.executeJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
@@ -164,11 +190,11 @@ export async function runSmoke(directory, dashboard, pet, isolated) {
     // Real (non-preview) windows, no camera and no real score data. Exercise
     // the same preload, confirmation and persistence paths as the installer.
     const { reminders, stats, machine, broadcast, subtitle } = isolated;
-    machine.recovery = 1.2;
+    machine.recovery = 0;
     subtitle('抬头，让脖子歇一会儿。'.repeat(10));
     const cases = [
-      ['高低肩', '两肩放平'], ['缩脖', '放松肩膀'], ['歪头', '把头摆正'],
-      ['塌腰', '轻轻坐直'], ['乌龟颈', '下巴往回收'],
+      ['高低肩', '两肩放平！'], ['缩脖', '放松肩膀！'], ['歪头', '头摆正！'],
+      ['塌腰', '坐直啦！'], ['乌龟颈', '收下巴！'],
     ];
     for (const [index, [reason, cue]] of cases.entries()) {
       if (index === 1) stats.addXP(20, new Date());
@@ -180,7 +206,20 @@ export async function runSmoke(directory, dashboard, pet, isolated) {
       await alert.webContents.executeJavaScript("window.goose.action('bribe')");
       if (stats.balance !== (index ? 20 : 0)) throw Error('Charged without explicit confirmation');
       if (index === 0) await snap(alert, 'insufficient');
-      if (index === 3) await snap(alert, 'reminder');
+      if (index === 3) {
+        await snap(alert, 'reminder');
+        machine.goodSince = 1;
+        broadcast();
+        if (await run(alert, checkReminder) !== '保持住！') throw Error('No immediate hold feedback');
+        machine.recovery = 1.2;
+        broadcast();
+        await run(alert, checkReminder);
+        await snap(alert, 'holding');
+        machine.goodSince = null;
+        machine.recovery = 0;
+        broadcast();
+        if (await run(alert, checkReminder) !== cue) throw Error('Interrupted hold did not reset');
+      }
       if (index === 4) {
         await snap(alert, 'reminder-corner');
         await alert.webContents.executeJavaScript("window.goose.action('confirmBreak')");
@@ -206,6 +245,7 @@ export async function runSmoke(directory, dashboard, pet, isolated) {
     fs.writeFileSync(result, JSON.stringify({
       ok: true, dashboard: true, preload: true, offlineInvite: true, poster: [width, height], pet: true,
       navigation: true, isolatedPreview: true, fiveCues: true, confirmedBreak: true,
+      vividModes: true, instantRecovery: true, fullPreview: true, expressiveGoose: true,
       tray: true, sleepCameraOff: true,
     }));
     app.exit(0);

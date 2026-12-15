@@ -39,6 +39,7 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var countdownSeconds = 0
     @Published private(set) var warningCountdown: Double?
     @Published private(set) var recoveryProgress: Double = 0
+    var holdingUpright: Bool { machine.isRecovering }
     @Published private(set) var shakenAt = Date.distantPast
     @Published private(set) var recoveredAt = Date.distantPast
     @Published private(set) var parryAt = Date.distantPast
@@ -72,6 +73,7 @@ final class AppCoordinator: ObservableObject {
     @Published var sensitivity: Sensitivity { didSet { defaults.set(sensitivity.rawValue, forKey: "sensitivity"); machine.reset() } }
     @Published var audioPolicy: AudioPolicy { didSet { defaults.set(audioPolicy.rawValue, forKey: "audio"); if !audible { audio.stop() } } }
     @Published var alertIntensity: AlertIntensity { didSet { defaults.set(alertIntensity.rawValue, forKey: "alertIntensity") } }
+    @Published var vividReminders: Bool { didSet { defaults.set(vividReminders, forKey: "vividReminders") } }
     @Published var batterySleep: Bool { didSet { defaults.set(batterySleep, forKey: "battery"); reconcile() } }
     @Published var launchAtLogin = false
     @Published private(set) var launchAtLoginNeedsApproval = false
@@ -115,7 +117,7 @@ final class AppCoordinator: ObservableObject {
     private var calibrationID = 0, samples: [PostureMetrics] = []
     private var lastSample: (PostureMetrics, Double)?, lastSave = Date.distantPast
     private var startedAt: Double?
-    private var toastID = 0
+    private(set) var toastID = 0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     var audible: Bool {
         !guardService.otherAudio && !guardService.meeting && !guardService.screenUnavailable &&
@@ -139,6 +141,7 @@ final class AppCoordinator: ObservableObject {
         sensitivity = Sensitivity(rawValue: defaults.string(forKey: "sensitivity") ?? "") ?? .balanced
         audioPolicy = AudioPolicy(rawValue: defaults.string(forKey: "audio") ?? "") ?? .headphonesOnly
         alertIntensity = AlertIntensity(rawValue: defaults.string(forKey: "alertIntensity") ?? "") ?? .fullscreen
+        vividReminders = defaults.object(forKey: "vividReminders") as? Bool ?? true
         batterySleep = defaults.object(forKey: "battery") as? Bool ?? false
         leaderboardOnlineTab = defaults.bool(forKey: "onlineEnabled")
         if dataRoot == nil { refreshLaunchAtLoginStatus() }

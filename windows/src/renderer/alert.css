@@ -35,7 +35,10 @@ header {
   border-bottom: 2px solid var(--ink);
   gap: 23px;
 }
-img { width: 33%; transform: rotate(-5deg); }
+aside { width: 33%; position: relative; flex: none; }
+#mascot { transform: rotate(-5deg); }
+#mascot > * { display: block; width: 100%; aspect-ratio: 1; }
+.burst, #smile { display: none; }
 header > div { min-width: 0; }
 .byline { display: flex; gap: 7px; align-items: center; }
 #shortCaption { display: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -121,14 +124,13 @@ footer { margin-top: 13px; color: var(--muted); font-size: 13px; justify-content
 @media (max-height: 520px) { #caption { display: none; } }
 kbd { font: 12px sans-serif; border: 1px solid #759289; border-radius: 5px; padding: 1px 5px; }
 .corner { background: transparent; padding: 6px 9px 10px 6px; }
-@media (max-width: 560px), (max-height: 460px) {
+@media (max-width: 609px), (max-height: 489px) {
   body { font-size: 12px; }
   main { width: min(405px, 100%); border-width: 2px; border-radius: 15px; box-shadow: 3px 3px var(--ink); }
   header { padding: 8px 33px 8px 14px; gap: 12px; }
-  img { width: 75px; }
+  aside { width: 75px; }
   #tag { font-size: 11px; padding: 2px 7px; }
   .corner #shortCaption { display: block; font-size: 11px; }
-  .corner img { flex: none; }
   h1 { font-size: 22px; margin: 4px 0 2px; }
   .close { width: 26px; height: 26px; top: 8px; right: 8px; font-size: 19px; }
   section { padding: 10px 13px 7px; }
@@ -142,5 +144,102 @@ kbd { font: 12px sans-serif; border: 1px solid #759289; border-radius: 5px; padd
 }
 @media (max-width: 350px) {
   .actions { flex-wrap: wrap; }
-  img { width: 55px; }
+  aside { width: 55px; }
+}
+
+/* The vivid style never moves the controls or replays when the posture changes. */
+.vivid {
+  --accent: #ff452e;
+  --panel: #c4201b;
+  --burst: #ffcb65;
+}
+.vivid.holding {
+  --accent: #54e5ad;
+  --panel: #12664d;
+  --burst: #54e5ad;
+}
+.vivid:not(.corner) {
+  background: #131016db;
+  box-shadow: inset 0 0 0 max(5px, .8vmin) var(--accent),
+    inset 0 0 15vmin color-mix(in srgb, var(--accent) 73%, transparent);
+  isolation: isolate;
+}
+.vivid:not(.corner)::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: repeating-conic-gradient(from 5deg, var(--accent) 0deg 1deg, transparent 1deg 5deg,
+    var(--accent) 5deg 5.5deg, transparent 5.5deg 9deg);
+  mask-image: radial-gradient(ellipse closest-side, transparent 72%, black 130%);
+  opacity: .27;
+  pointer-events: none;
+}
+.vivid main { container-type: inline-size; }
+.vivid header {
+  background-color: var(--panel);
+  color: var(--paper);
+  transition: background-color .24s;
+}
+.vivid .close { color: var(--ink); }
+.vivid .burst {
+  display: block;
+  position: absolute;
+  width: 112%;
+  inset: -6%;
+  stroke: var(--ink);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  fill: var(--burst);
+}
+.vivid #mascot { transform: scaleX(-1); }
+.vivid #pupils > g { fill: #de201a; }
+.vivid:not(.holding) #bill { transform: translateY(-58px) scaleY(1.30); }
+body.holding :is(#eyes, #brows, #caption, #shortCaption) { display: none; }
+.holding #smile { display: block; }
+.vivid #tag {
+  color: var(--ink);
+  background: var(--burst);
+  border-radius: 7px;
+  font-weight: 850;
+}
+.vivid #tag::before { content: "ϟ"; margin-right: .45em; }
+.holding #tag::before { content: "✓"; }
+.vivid h1 {
+  text-shadow: .025em .05em #0006;
+  letter-spacing: -.025em;
+  white-space: nowrap;
+}
+.vivid:not(.holding) #time { color: #a33219; }
+.vivid .actions button:first-of-type { background: #fffefa; }
+.vivid .actions button:enabled:hover { background: #e1f4e9; }
+@media (prefers-reduced-motion: no-preference) {
+  .vivid aside { animation: arrive .38s cubic-bezier(.2,1.65,.32,1) both; }
+}
+@keyframes arrive {
+  from { transform: rotate(-14deg) scale(.7); }
+  to { transform: none; }
+}
+@media (min-width: 610px) and (min-height: 490px) {
+  .vivid main { width: min(100%, clamp(570px, min(60vw, 105vh), 1280px)); }
+  .vivid header { gap: 4.6cqw; padding: 2.25cqw 7.2cqw 2.25cqw 4.75cqw; }
+  .vivid aside { width: 31.85cqw; }
+  .vivid #tag { font-size: 2.1cqw; padding: .55cqw 1.65cqw; }
+  .vivid h1 { font-size: 10.3cqw; margin: 1.25cqw 0; }
+  .vivid #message { font-size: 2.72cqw; white-space: nowrap; }
+  .vivid section { padding: max(18px, 2.65cqw) max(24px, 3.7cqw); }
+  .vivid .readout { font-size: max(19px, 2.7cqw); }
+  .vivid progress { height: max(16px, 2.5cqw); margin-block: 8px max(18px, 2.5cqw); }
+  .vivid .actions button { font-size: clamp(14px, 1.84cqw, 19px); }
+  .vivid :is(footer, #caption, #preview) { font-size: clamp(13px, 1.75cqw, 18px); }
+  .vivid #caption { max-width: 94cqw; }
+}
+@media (max-width: 609px), (max-height: 489px) {
+  .vivid main { width: min(392px, 100%); }
+  .vivid header { gap: 12px; padding: 6px 36px 6px 12px; }
+  .vivid aside { width: min(93px, 23cqw); }
+  .vivid h1 { font-size: min(31px, 8cqw); }
+  .vivid #message { font-size: min(12px, 3cqw); }
+  .vivid #tag { padding: 2px 7px; font-size: 11px; }
+  .vivid .byline { min-width: 0; }
 }

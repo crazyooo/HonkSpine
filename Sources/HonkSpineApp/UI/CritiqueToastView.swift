@@ -5,8 +5,11 @@ struct CritiqueToastView: View {
     @ObservedObject var model: AppCoordinator
 
     var body: some View {
-        ReminderCard(model: model, compact: true)
-            .frame(width: 408, height: 248)
+        ZStack {
+            if model.reminderVisible {
+                ReminderSurface(model: model, screen: nil).id(model.toastID)
+            }
+        }.frame(width: 408, height: 248)
     }
 }
 
@@ -15,56 +18,95 @@ struct FullScreenCritiqueView: View {
 
     var body: some View {
         GeometryReader { geo in
-            ZStack {
-                Color(red: 8/255, green: 34/255, blue: 29/255).opacity(0.78).ignoresSafeArea()
-                ReminderCard(model: model, compact: geo.size.width < 610 || geo.size.height < 490)
-                    .overlay(alignment: .bottom) {
-                        if !model.simulated && !model.subtitle.isEmpty && geo.size.height >= 520 {
-                            Text(model.subtitle)
-                                .lineLimit(1).font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(GooseInk.paper).padding(.horizontal, 16).padding(.vertical, 7)
-                                .background(GooseInk.ink, in: Capsule()).offset(y: 52)
-                        }
-                    }
-                    .padding(8)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ReminderSurface(model: model, screen: geo.size)
         }
+    }
+}
+
+private struct ReminderSurface: View {
+    @ObservedObject var model: AppCoordinator
+    let screen: CGSize?
+
+    var body: some View {
+        if let start = model.previewStarted {
+            TimelineView(.periodic(from: start, by: 0.05)) { tick in
+                surface(.preview(elapsed: tick.date.timeIntervalSince(start)))
+            }
+        } else {
+            surface(ReminderFeedback(holding: model.holdingUpright, seconds: model.recoveryProgress * 2))
+        }
+    }
+
+    private func surface(_ feedback: ReminderFeedback) -> some View {
+        let layout = screen.map { ReminderLayout(screen: $0, vivid: model.vividReminders) } ?? .corner
+        return ZStack {
+            if screen != nil {
+                if model.vividReminders {
+                    ReminderBackdrop(tint: feedback.accent).equatable()
+                        .animation(.easeInOut(duration: 0.28), value: feedback.holding)
+                } else {
+                    Color(red: 8/255, green: 34/255, blue: 29/255).opacity(0.78).ignoresSafeArea()
+                }
+            }
+            ReminderCard(model: model, layout: layout, feedback: feedback)
+                .overlay(alignment: .bottom) {
+                    if !layout.compact && !model.simulated && !model.subtitle.isEmpty &&
+                        !feedback.holding && (screen?.height ?? 0) >= 520 {
+                        Text(model.subtitle)
+                            .lineLimit(1).font(.system(size: max(14, 15 * layout.scale), weight: .semibold))
+                            .foregroundStyle(GooseInk.paper).padding(.horizontal, 16).padding(.vertical, 7)
+                            .background(GooseInk.ink, in: Capsule()).offset(y: max(52, 48 * layout.scale))
+                    }
+                }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 private struct ReminderCard: View {
     @ObservedObject var model: AppCoordinator
-    let compact: Bool
+    let layout: ReminderLayout
+    let feedback: ReminderFeedback
+    private var compact: Bool { layout.compact }
+    private var vivid: Bool { model.vividReminders }
+    private var scale: CGFloat { vivid ? max(1, layout.scale) : 1 }
+    private var actionSize: CGFloat { compact ? 11.5 : 14 * min(scale, 1.35) }
+    private var actionHeight: CGFloat { compact ? 30 : 41 * min(scale, 1.35) }
 
     private var xp: Int { model.snapshot?.totalXP ?? 0 }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            Group {
+                if vivid {
+                    VividReminderHeader(layout: layout, feedback: feedback, reason: model.reason,
+                                        preview: model.simulated, caption: model.subtitle)
+                } else {
+                    header
+                }
+            }
+            .overlay(alignment: .topTrailing) { closeButton }
             Rectangle().fill(GooseInk.ink).frame(height: 2)
-            VStack(spacing: compact ? 9 : 20) {
-                if let start = model.previewStarted {
-                    TimelineView(.periodic(from: start, by: 0.05)) { context in
-                        recovery(seconds: max(0, min(2, context.date.timeIntervalSince(start) - 4.5)))
-                    }
+            VStack(spacing: compact ? 9 : 20 * scale) {
+                recovery
+                if model.simulated {
                     HStack {
                         Text("模拟恢复，不扣分")
-                            .font(.system(size: compact ? 12 : 14, weight: .medium))
+                            .font(.system(size: actionSize, weight: .medium))
                             .foregroundStyle(GooseInk.muted)
                         Spacer()
                         Button("结束预览", action: model.dismissToast)
-                            .buttonStyle(DeskButton(fill: GooseInk.mint, size: compact ? 12 : 14, height: compact ? 30 : 40))
+                            .buttonStyle(DeskButton(fill: vivid ? GooseInk.card : GooseInk.mint,
+                                                    size: actionSize, height: actionHeight))
                     }
                 } else {
-                    recovery(seconds: model.recoveryProgress * 2)
                     controls
                 }
             }
-            .padding(.horizontal, compact ? 15 : 28)
-            .padding(.vertical, compact ? 10 : 21)
+            .padding(.horizontal, compact ? 15 : 28 * scale)
+            .padding(.vertical, compact ? 10 : 21 * scale)
         }
-        .frame(maxWidth: compact ? 392 : 570)
+        .frame(width: layout.width)
         .fixedSize(horizontal: false, vertical: true)
         .foregroundStyle(GooseInk.ink)
         .deskCard(fill: GooseInk.paper, radius: compact ? 16 : 24, line: compact ? 2 : 3, shadow: compact ? 3 : 6)
@@ -99,29 +141,31 @@ private struct ReminderCard: View {
         .padding(.vertical, compact ? 8 : 19)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DeskDots()).background(GooseInk.softGold)
-        .overlay(alignment: .topTrailing) {
-            Button(action: model.dismissToast) {
-                Image(systemName: "xmark")
-                    .font(.system(size: compact ? 11 : 15, weight: .bold))
-                    .frame(width: compact ? 27 : 34, height: compact ? 27 : 34)
-                    .background(GooseInk.paper, in: Circle())
-                    .overlay(Circle().strokeBorder(GooseInk.ink, lineWidth: 1.5))
-            }
-            .buttonStyle(.plain).accessibilityLabel("关闭本次提醒")
-            .padding(compact ? 10 : 16)
-        }
     }
 
-    private func recovery(seconds: Double) -> some View {
+    private var closeButton: some View {
+        let side: CGFloat = compact ? 27 : 34 * min(scale, 1.35)
+        return Button(action: model.dismissToast) {
+            Image(systemName: "xmark")
+                .font(.system(size: side * 0.43, weight: .bold))
+                .frame(width: side, height: side)
+                .background(GooseInk.paper, in: Circle())
+                .overlay(Circle().strokeBorder(GooseInk.ink, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain).accessibilityLabel(model.simulated ? "结束预览" : "关闭本次提醒")
+        .padding(compact ? 10 : 16)
+    }
+
+    private var recovery: some View {
         VStack(spacing: compact ? 5 : 9) {
             HStack {
-                Text(seconds >= 2 ? "坐直了，继续保持！" : seconds > 0 ? "很好，保持一下…" : "坐直保持 2 秒，自动解除")
+                Text(feedback.hint)
                 Spacer()
-                Text(String(format: "%.1f / 2 秒", seconds))
-                    .monospacedDigit().foregroundStyle(GooseInk.green)
+                Text(String(format: "%.1f / 2 秒", floor(feedback.seconds * 10) / 10))
+                    .monospacedDigit().foregroundStyle(vivid && !feedback.holding ? GooseInk.warning : GooseInk.green)
             }
-            .font(.system(size: compact ? 12 : 16, weight: .bold))
-            DeskTrack(value: seconds / 2, height: compact ? 10 : 16)
+            .font(.system(size: compact ? 13 : (vivid ? 21 * scale : 16), weight: .bold))
+            DeskTrack(value: feedback.seconds / 2, height: compact ? 10 : (vivid ? 19 * scale : 16))
         }
         .accessibilityElement(children: .combine)
     }
@@ -130,12 +174,13 @@ private struct ReminderCard: View {
         VStack(spacing: compact ? 5 : 13) {
             HStack(spacing: compact ? 6 : 10) {
                 Button(compact ? "跳过这次" : "跳过这次  Esc", action: model.dismissToast)
-                    .buttonStyle(DeskButton(fill: GooseInk.mint, size: compact ? 11.5 : 14, expand: true, height: compact ? 30 : 41))
+                    .buttonStyle(DeskButton(fill: vivid ? GooseInk.card : GooseInk.mint,
+                                            size: actionSize, expand: true, height: actionHeight))
                 Button("休战 30 分钟", action: model.truceFromReminder)
                 Button("重新校准", action: model.correct)
                     .help("打开工位页，准备好再采集")
             }
-            .buttonStyle(DeskButton(size: compact ? 11.5 : 14, expand: true, height: compact ? 30 : 41))
+            .buttonStyle(DeskButton(size: actionSize, expand: true, height: actionHeight))
             HStack {
                 if model.confirmingBreak {
                     Text("暂停监测 5 分钟").foregroundStyle(GooseInk.muted)
@@ -153,7 +198,7 @@ private struct ReminderCard: View {
                 }
             }
             .buttonStyle(.plain).padding(.vertical, 4)
-            .font(.system(size: compact ? 12 : 13, weight: .medium))
+            .font(.system(size: compact ? 12 : 13 * min(scale, 1.35), weight: .medium))
         }
     }
 }

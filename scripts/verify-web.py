@@ -3,6 +3,7 @@
 Install Playwright for Python and Chrome. Pass --webkit to run with Playwright WebKit.
 OpenCV and zxing-cpp (optional) decode PNGs.
 """
+import json
 import os
 import secrets
 import sys
@@ -111,10 +112,17 @@ def tests(browser, origin, room):
     expect(page.locator('[data-demo="desk"]')).to_have_attribute('aria-pressed', 'true')
     preview(page.locator('#modal'), 'demo-console.png')
     page.locator('[data-demo="full"]').click()
+    expect(page.locator('.demo-alert strong')).to_have_text('坐直啦！')
+    expect(page.locator('.demo-goose svg')).to_be_visible()
+    assert page.locator('#pupils').count() == 1
     preview(page.locator('#modal'), 'demo-full.png')
     page.locator('#demo-recover').click()
+    expect(page.locator('.demo-alert strong')).to_have_text('保持住！')
+    expect(page.locator('.demo-smile')).to_be_visible()
     expect(page.locator('#demo-meter')).not_to_have_js_property('value', 0)
     page.locator('[data-demo="corner"]').click()
+    expect(page.locator('.demo-alert strong')).to_have_text('坐直啦！')
+    expect(page.locator('.demo-smile')).to_be_hidden()
     assert page.locator('#demo-meter').evaluate('(meter) => meter.value') == 0
     page.locator('#demo-copy').click()
     assert page.evaluate("window.copied").endswith(origin+'/#preview=corner')
@@ -124,8 +132,11 @@ def tests(browser, origin, room):
     page.keyboard.press('Escape')
     page.locator('[data-download]').first.click()
     assert page.evaluate("new Set([...document.querySelectorAll('[id]')].map(e=>e.id)).size === document.querySelectorAll('[id]').length")
-    for id, suffix in [('mac','-macOS-arm64.zip'),('win','-x64.exe'),('portable','-x64.exe')]:
-        assert page.locator('#'+id).get_attribute('href').endswith(suffix)
+    tag = 'v' + json.loads((ROOT/'windows/package.json').read_text())['version']
+    for id, filename in [('mac', f'HonkSpine-{tag}-macOS-arm64.zip'),
+                         ('win', f'HonkSpine-Setup-{tag[1:]}-x64.exe'),
+                         ('portable', f'HonkSpine-Portable-{tag[1:]}-x64.exe')]:
+        assert page.locator('#'+id).get_attribute('href').endswith('/download/' + tag + '/' + filename)
     page.keyboard.press('Escape')
     room_url = origin+'/#room='+room
     page.locator('#room-input').fill('HonkSpine 好友房 '+room+'\n'+room_url)

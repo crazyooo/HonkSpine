@@ -98,6 +98,11 @@ struct ReminderOptions: View {
             HStack {
                 Label("提醒方式", systemImage: "bell").deskTitle()
                 Spacer()
+                Toggle("醒目模式", isOn: $model.vividReminders)
+                    .toggleStyle(.switch).controlSize(.small).tint(GooseInk.green)
+                    .font(.system(size: 13, weight: .semibold))
+                    .fixedSize().padding(.trailing, 6)
+                    .help("用红色大字提醒，坐直后变绿。关闭可换回黄卡。")
                 Button(action: model.simulate) {
                     Label(model.simulated ? "正在预览" : "静音预览", systemImage: "play")
                 }
@@ -115,9 +120,8 @@ struct ReminderOptions: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            Text(model.alertIntensity == .fullscreen
-                 ? "所有屏幕一起提醒，坐直 2 秒自动收起。按 Esc 可跳过。"
-                 : "在大鹅旁边提醒，不打断打字。坐直 2 秒自动收起。")
+            Text((model.alertIntensity == .fullscreen ? "所有屏幕同步，Esc 跳过。" : "在大鹅旁边提醒，不打断打字。")
+                 + (model.vividReminders ? "坐直变绿，稳住 2 秒收起。" : "坐直 2 秒自动收起。"))
                 .deskDetail()
         }
     }

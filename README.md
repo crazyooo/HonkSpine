@@ -4,7 +4,7 @@
 
 写代码时越坐越低？给自己领一只桌面大鹅。你坐直，它攒经验、戴墨镜。你又趴下，它就盯着你倒数。
 
-**[先看提醒](https://goose.crazymaxcode.com/#preview=corner) · [手机试玩](https://goose.crazymaxcode.com/#play) · [下载桌面版](https://goose.crazymaxcode.com/#download) · [看排行榜](https://goose.crazymaxcode.com/#leaderboard) · [领表情包](https://goose.crazymaxcode.com/#stickers)**
+**[先看醒目提醒](https://goose.crazymaxcode.com/#preview=full) · [手机试玩](https://goose.crazymaxcode.com/#play) · [下载桌面版](https://goose.crazymaxcode.com/#download) · [看排行榜](https://goose.crazymaxcode.com/#leaderboard) · [领表情包](https://goose.crazymaxcode.com/#stickers)**
 
 > 发到群里就能玩 👇
 >
@@ -16,13 +16,13 @@
 
 ## 把大鹅带回工位
 
-| 电脑 | 下载 v0.5.0 | 第一次使用 |
+| 电脑 | 下载 v0.5.1 | 第一次使用 |
 | --- | --- | --- |
-| macOS 14 及以上，Apple 芯片 | [Mac 压缩包](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.0/HonkSpine-v0.5.0-macOS-arm64.zip) | 解压，把 HonkSpine 拖进「应用程序」后打开 |
-| Windows 10 / 11，x64 | [Windows 安装版](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.0/HonkSpine-Setup-0.5.0-x64.exe) | 双击安装，能从邀请页打开应用 |
-| Windows 10 / 11，x64 | [Windows 免安装版](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.0/HonkSpine-Portable-0.5.0-x64.exe) | 直接运行，收到邀请后粘贴进应用 |
+| macOS 14 及以上，Apple 芯片 | [Mac 压缩包](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.1/HonkSpine-v0.5.1-macOS-arm64.zip) | 解压，把 HonkSpine 拖进「应用程序」后打开 |
+| Windows 10 / 11，x64 | [Windows 安装版](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.1/HonkSpine-Setup-0.5.1-x64.exe) | 双击安装，能从邀请页打开应用 |
+| Windows 10 / 11，x64 | [Windows 免安装版](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.1/HonkSpine-Portable-0.5.1-x64.exe) | 直接运行，收到邀请后粘贴进应用 |
 
-个人开源项目，安装包未做商业签名或 Apple 公证，系统可能会提示。请核实[官方发布页](https://github.com/crazyooo/HonkSpine/releases/tag/v0.5.0)与 [SHA-256 校验值](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.0/SHA256SUMS.txt)，再按系统提示决定是否打开。升级前请先退出旧版。
+个人开源项目，安装包未做商业签名或 Apple 公证，系统可能会提示。请核实[官方发布页](https://github.com/crazyooo/HonkSpine/releases/tag/v0.5.1)与 [SHA-256 校验值](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.1/SHA256SUMS.txt)，再按系统提示决定是否打开。升级前请先退出旧版。
 
 1. **先选提醒**　打开「今日」，选全屏或角落，点「静音预览」。不用开摄像头，也不扣分。打开「工位」后，等自己坐舒服了再开摄像头，按提示采集并保存。外接大屏也能保存对应视角。
 2. **拿到第一副墨镜**　坐直每满 6 秒得 1 XP。持续偏离 10 秒会预警，达到 25 秒会挨嘎。预警时重新坐直并稳住 2 秒就能招架。想安静点可以选角落提醒。
@@ -35,7 +35,9 @@
 
 ## 你想让大鹅怎么提醒？
 
-写东西时用[角落提醒](https://goose.crazymaxcode.com/#preview=corner)，小卡片留在一边，光标还在原处。经常看不见提示就用[全屏提醒](https://goose.crazymaxcode.com/#preview=full)，所有屏幕都会显示。大鹅会告诉你该收下巴、放松肩膀，还是慢慢坐直。跟着提示调整，进度条走满两秒就收起。
+**醒目模式默认开启。** 大鹅举起翅膀，用红底大字提示「坐直啦！」「收下巴！」等动作。姿势回正，卡片变绿，大鹅也会笑。稳住两秒，提醒自动收起。中途又弯下去就从头计时。
+
+用外接大屏时选[全屏提醒](https://goose.crazymaxcode.com/#preview=full)，屏幕四周亮起红边，动作提示跟着屏幕放大。写东西时选[角落提醒](https://goose.crazymaxcode.com/#preview=corner)，卡片留在一边，光标还在原处。喜欢原来的黄卡，在「今日」关掉「醒目模式」即可。这个开关只改画面，声音和提醒频率保持原样。
 
 [<img src="docs/Reminders.gif" width="520" alt="网页实录，从指挥台切换到全屏和角落提醒，模拟坐直两秒后自动收起">](https://goose.crazymaxcode.com/#preview)
 
@@ -74,9 +76,9 @@
 
 ## 发给朋友
 
-[![五张工位挑战竖图，点图下载分享包](docs/social/preview.png)](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.0/HonkSpine-MediaKit-v0.5.0.zip)
+[![五张工位挑战竖图，点图下载分享包](docs/social/preview.png)](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.1/HonkSpine-MediaKit-v0.5.1.zip)
 
-**[一键下载全部分享素材](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.0/HonkSpine-MediaKit-v0.5.0.zip)** · 提醒动图、双端截图、5 张竖图、横版封面、挑战海报、15 秒短片、6 张表情和群聊文案。
+**[一键下载全部分享素材](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.1/HonkSpine-MediaKit-v0.5.1.zip)** · 提醒动图、双端截图、5 张竖图、横版封面、挑战海报、15 秒短片、6 张表情和群聊文案。
 
 [<img src="server/web/stickers/stand.png" alt="给我坐直！" width="128">](server/web/stickers/stand.png)
 [<img src="server/web/stickers/what.png" alt="嘎？" width="128">](server/web/stickers/what.png)
@@ -85,7 +87,7 @@
 [<img src="server/web/stickers/nap.png" alt="摸鱼中" width="128">](server/web/stickers/nap.png)
 [<img src="server/web/stickers/leave.png" alt="准点下班！" width="128">](server/web/stickers/leave.png)
 
-[通用挑战海报](docs/HonkSpine-play.png) · [15 秒竖屏短片](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.0/HonkSpine-15s.mp4) · [六张透明表情](https://goose.crazymaxcode.com/HonkSpine-stickers.zip) · [可直接复制的文案](docs/分享文案.md)
+[通用挑战海报](docs/HonkSpine-play.png) · [15 秒竖屏短片](https://github.com/crazyooo/HonkSpine/releases/download/v0.5.1/HonkSpine-15s.mp4) · [六张透明表情](https://goose.crazymaxcode.com/HonkSpine-stickers.zip) · [可直接复制的文案](docs/分享文案.md)
 
 ## 从源码构建
 
@@ -111,6 +113,7 @@ npm run dist:win
 
 ## 版本记录
 
+- [v0.5.1](docs/v0.5.1.md)　新增醒目模式，大屏提醒自动放大，识别到坐直就从红色切到绿色。
 - [v0.5.0](docs/v0.5.0.md)　全屏和角落提醒、四页指挥台、静音预览、工位草稿和可转发的网页演示。
 - [v0.4.0](docs/v0.4.0.md)　大鹅反应赛、好友挑战、匿名战报、邀请海报、全新双端指挥台。
 - [v0.3.0](https://github.com/crazyooo/HonkSpine/releases/tag/v0.3.0)　Windows 安装版和免安装版加入，跨平台同服。
